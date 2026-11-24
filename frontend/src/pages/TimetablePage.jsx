@@ -3,9 +3,10 @@ import { useAuth } from "../auth/AuthContext.jsx";
 import { api } from "../api/client.js";
 import ActionModal from "../components/ActionModal.jsx";
 import PageHeader from "../components/PageHeader.jsx";
-import TableWrap from "../components/TableWrap.jsx";
 
 const PERIOD_NUMBERS = Array.from({ length: 12 }, (_, index) => index + 1);
+const WEEKDAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
+const WEEKDAY_INDEX = Object.fromEntries(WEEKDAYS.map((day, index) => [day, index]));
 
 const emptyForm = {
   dayOfWeek: "",
@@ -19,6 +20,32 @@ const emptyForm = {
   status: "ACTIVE"
 };
 
+function startOfWeek(date) {
+  const monday = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  return monday;
+}
+
+function formatClockTime(time) {
+  return time ? time.slice(0, 5) : "";
+}
+
+function subjectColor(subjectName = "") {
+  return [...subjectName].reduce((total, character) => total + character.charCodeAt(0), 0) % 6;
+}
+
+function formatWeekRange(weekStart) {
+  const weekEnd = new Date(weekStart);
+  weekEnd.setDate(weekEnd.getDate() + 6);
+  const startText = weekStart.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const endText = weekEnd.toLocaleDateString(undefined, {
+    month: weekStart.getMonth() === weekEnd.getMonth() ? undefined : "short",
+    day: "numeric",
+    year: weekStart.getFullYear() === weekEnd.getFullYear() ? undefined : "numeric"
+  });
+  return `${startText} – ${endText}`;
+}
+
 export default function TimetablePage() {
   const { can } = useAuth();
   const [years, setYears] = useState([]);
@@ -26,6 +53,7 @@ export default function TimetablePage() {
   const [sections, setSections] = useState([]);
   const [assignments, setAssignments] = useState([]);
   const [workingDays, setWorkingDays] = useState([]);
+  const [selectedWorkingDays, setSelectedWorkingDays] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [entries, setEntries] = useState([]);
   const [academicYearId, setAcademicYearId] = useState("");
@@ -41,6 +69,12 @@ export default function TimetablePage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [referenceError, setReferenceError] = useState("");
+  const [workingDaysError, setWorkingDaysError] = useState("");
+  const [workingDaysSuccess, setWorkingDaysSuccess] = useState("");
+  const [operationSuccess, setOperationSuccess] = useState("");
+  const [savingWorkingDays, setSavingWorkingDays] = useState(false);
+  const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
+  const [selectedEntry, setSelectedEntry] = useState(null);
 
   const canRead = can("classes", "view");
   const canCreate = can("classes", "create");
@@ -72,6 +106,24 @@ export default function TimetablePage() {
     return [...uniqueTeachers.entries()];
   }, [eligibleAssignments, form.subjectId]);
   const filtersSelected = Boolean(academicYearId && classId && sectionId);
+  const currentWeekStart = startOfWeek(new Date());
+  const isCurrentWeek = weekStart.getTime() === currentWeekStart.getTime();
+  const calendarDays = workingDays
+    .filter((day) => Object.hasOwn(WEEKDAY_INDEX, day))
+    .slice()
+    .sort((first, second) => WEEKDAY_INDEX[first] - WEEKDAY_INDEX[second]);
+
+  function navigateWeek(offset) {
+    setWeekStart((current) => {
+      const next = new Date(current);
+      next.setDate(next.getDate() + offset * 7);
+      return next;
+    });
+  }
+
+  function goToCurrentWeek() {
+    setWeekStart(startOfWeek(new Date()));
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -90,6 +142,7 @@ export default function TimetablePage() {
         ]);
         if (cancelled) return;
         setWorkingDays(days?.days || []);
+        setSelectedWorkingDays(days?.days || []);
         setWorkingDaysLoaded(true);
         setClasses(classRows || []);
         setSections(sectionRows || []);
@@ -151,8 +204,27 @@ export default function TimetablePage() {
         : Promise.resolve([])
     ]);
     setWorkingDays(days?.days || []);
+    setSelectedWorkingDays(days?.days || []);
     setWorkingDaysLoaded(true);
     setEntries(rows || []);
+  }
+
+  async function saveWorkingDays(event) {
+    event.preventDefault();
+    setSavingWorkingDays(true);
+    setWorkingDaysError("");
+    setWorkingDaysSuccess("");
+    try {
+      const response = await api("/api/timetable/working-days", "PUT", { days: selectedWorkingDays });
+      const savedDays = response.days;
+      setWorkingDays(savedDays);
+      setSelectedWorkingDays(savedDays);
+      setWorkingDaysSuccess("Working days saved successfully.");
+    } catch (err) {
+      setWorkingDaysError(err.message);
+    } finally {
+      setSavingWorkingDays(false);
+    }
   }
 
   function resetForm() {
@@ -164,6 +236,7 @@ export default function TimetablePage() {
 
   async function openForm(entry = null, slot = null) {
     setError("");
+    setOperationSuccess("");
     if (!canLoadFormChoices) {
       setError("Creating or editing entries requires school:view, staff:view, and subjects:view to load eligible choices.");
       return;
@@ -203,6 +276,7 @@ export default function TimetablePage() {
     event.preventDefault();
     setSaving(true);
     setError("");
+    setOperationSuccess("");
     const payload = {
       classId: Number(classId),
       sectionId: Number(sectionId),
@@ -223,6 +297,7 @@ export default function TimetablePage() {
         editingId ? "PUT" : "POST",
         payload
       );
+      setOperationSuccess(editingId ? "Timetable entry updated." : "Timetable entry created.");
       resetForm();
     } catch (err) {
       setError(err.message);
@@ -241,8 +316,10 @@ export default function TimetablePage() {
   async function deleteEntry(entry) {
     if (!canDelete || !window.confirm(`Delete the Period ${entry.periodNumber} entry for ${entry.subjectName || "this subject"}?`)) return;
     setError("");
+    setOperationSuccess("");
     try {
       await api(`/api/timetable/${entry.id}`, "DELETE");
+      setOperationSuccess("Timetable entry deleted.");
     } catch (err) {
       setError(err.message);
       return;
@@ -270,16 +347,17 @@ export default function TimetablePage() {
   }
 
   return (
-    <div>
+    <div className="timetable-dashboard">
       <PageHeader
         title="Timetable"
-        description="View and manage the weekly timetable for a class section."
+        description="Configure school working days and manage weekly class schedules."
         actions={filtersSelected && canCreate && canLoadFormChoices && workingDays.length > 0
-          ? <button type="button" onClick={() => openForm()}>Add timetable entry</button>
+          ? <button type="button" onClick={() => openForm()}>Add Period</button>
           : null}
       />
       {error && <p className="error" role="alert">{error}</p>}
       {referenceError && <p className="error" role="alert">{referenceError}</p>}
+      {operationSuccess && <p className="ok" role="status">{operationSuccess}</p>}
       <div className="card filter-bar timetable-filters">
         <label>
           Academic Year
@@ -307,70 +385,230 @@ export default function TimetablePage() {
       {loadingReferences ? <p className="muted">Loading timetable setup...</p>
         : !workingDaysLoaded ? (
           <p className="muted">Working-day configuration is unavailable.</p>
-        ) : workingDays.length === 0 ? (
-          <div className="card timetable-setup-message">
-            <h3>No working days configured</h3>
-            <p>Configure the school-wide timetable working days before displaying or editing a weekly timetable.</p>
-          </div>
-        ) : !filtersSelected ? (
-          <p className="muted">Select an academic year, class, and section to view its weekly timetable.</p>
-        ) : loadingEntries ? <p className="muted">Loading timetable...</p>
-          : (
-            <TableWrap>
-              <table className="timetable-grid">
-                <thead>
-                  <tr>
-                    <th scope="col">Period</th>
-                    {workingDays.map((day) => <th scope="col" key={day}>{day}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {PERIOD_NUMBERS.map((periodNumber) => {
-                    const periodEntries = entries.filter((entry) => Number(entry.periodNumber) === periodNumber);
-                    const periodMetadata = periodEntries.find((entry) => entry.periodName || entry.startTime || entry.endTime);
-                    const periodLabel = periodMetadata?.periodName
-                      || [periodMetadata?.startTime, periodMetadata?.endTime].filter(Boolean).join(" - ")
-                      || `Period ${periodNumber}`;
+        ) : (
+          <>
+            <section className="card timetable-working-days" aria-labelledby="working-days-heading">
+              <div className="timetable-section-heading">
+                <div>
+                  <h3 id="working-days-heading">Working days</h3>
+                  <p className="muted">Choose the days used across the school timetable.</p>
+                </div>
+                {can("classes", "edit") && (
+                  <button
+                    type="submit"
+                    form="working-days-form"
+                    disabled={savingWorkingDays || selectedWorkingDays.length === workingDays.length
+                        && selectedWorkingDays.every((day) => workingDays.includes(day))}
+                  >
+                    {savingWorkingDays ? "Saving..." : "Save working days"}
+                  </button>
+                )}
+              </div>
+              {workingDaysError && <p className="error" role="alert">{workingDaysError}</p>}
+              {workingDaysSuccess && <p className="ok" role="status">{workingDaysSuccess}</p>}
+              {!can("classes", "edit") && <p className="muted">You have view-only access to this configuration.</p>}
+              <form id="working-days-form" onSubmit={saveWorkingDays}>
+                <fieldset className="working-day-options" disabled={!can("classes", "edit") || savingWorkingDays}>
+                  <legend className="sr-only">Select school working days</legend>
+                  {WEEKDAYS.map((day) => {
+                    const checked = selectedWorkingDays.includes(day);
                     return (
-                      <tr key={periodNumber}>
-                        <th scope="row">{periodLabel}</th>
-                        {workingDays.map((day) => {
-                          const cellEntries = periodEntries.filter((entry) => entry.dayOfWeek === day);
-                          return (
-                            <td key={day}>
-                              {cellEntries.map((entry) => (
-                                <article className={`timetable-entry${entry.status === "INACTIVE" ? " is-inactive" : ""}`} key={entry.id}>
-                                  <strong>{entry.subjectName || `Subject #${entry.subjectId}`}</strong>
-                                  <span>{entry.teacherName || `Teacher #${entry.staffId}`}</span>
-                                  {entry.room && <span>Room: {entry.room}</span>}
-                                  {entry.status === "INACTIVE" && <span className="muted">Inactive</span>}
-                                  <div className="timetable-entry-actions">
-                                    {canEdit && canLoadFormChoices && <button type="button" className="secondary" onClick={() => openForm(entry)}>Edit</button>}
-                                    {canDelete && <button type="button" className="danger" onClick={() => deleteEntry(entry)}>Delete</button>}
-                                  </div>
-                                </article>
-                              ))}
-                              {!cellEntries.length && canCreate && canLoadFormChoices && (
-                                <button
-                                  type="button"
-                                  className="timetable-add-slot"
-                                  aria-label={`Add entry ${day}, Period ${periodNumber}`}
-                                  onClick={() => openForm(null, { dayOfWeek: day, periodNumber })}
-                                >Add</button>
-                              )}
-                            </td>
-                          );
-                        })}
-                      </tr>
+                      <label className={`working-day-option${checked ? " is-selected" : ""}`} key={day}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(event) => {
+                            setWorkingDaysError("");
+                            setWorkingDaysSuccess("");
+                            setSelectedWorkingDays((current) => event.target.checked
+                              ? [...current, day].sort((a, b) => WEEKDAYS.indexOf(a) - WEEKDAYS.indexOf(b))
+                              : current.filter((selectedDay) => selectedDay !== day));
+                          }}
+                        />
+                        <span>{day.charAt(0) + day.slice(1).toLowerCase()}</span>
+                      </label>
                     );
                   })}
-                </tbody>
-              </table>
-            </TableWrap>
-          )}
-      {!loadingEntries && filtersSelected && workingDays.length > 0 && entries.length === 0 && (
-        <p className="muted">No timetable entries have been saved for this section.</p>
-      )}
+                </fieldset>
+                {!workingDays.length && (
+                  <p className="muted working-days-empty-note">
+                    No working days are currently configured. Select one or more days to enable timetable planning.
+                  </p>
+                )}
+              </form>
+            </section>
+            {!workingDays.length ? (
+              <div className="card timetable-empty-state">
+                <h3>Timetable setup needed</h3>
+                <p className="muted">Save at least one working day before creating or viewing the weekly timetable.</p>
+              </div>
+            ) : !filtersSelected ? (
+              <div className="card timetable-empty-state">
+                <h3>Select a class section</h3>
+                <p className="muted">Choose an academic year, class, and section above to view its weekly timetable.</p>
+              </div>
+            ) : loadingEntries ? <p className="muted" role="status">Loading timetable...</p>
+              : (
+                <section className="card timetable-schedule" aria-label="Weekly timetable">
+                  <div className="timetable-section-heading">
+                    <div>
+                      <h3>Weekly calendar</h3>
+                      <p className="muted">Recurring weekly schedule · Select an empty slot to add a period.</p>
+                    </div>
+                    <div className="timetable-calendar-navigation" aria-label="Calendar navigation">
+                      <button type="button" className="secondary" onClick={() => navigateWeek(-1)} aria-label="Previous week">
+                        <span aria-hidden="true">‹</span> Previous Week
+                      </button>
+                      <button type="button" className="secondary" onClick={goToCurrentWeek} disabled={isCurrentWeek}>
+                        Today
+                      </button>
+                      <button type="button" className="secondary" onClick={() => navigateWeek(1)} aria-label="Next week">
+                        Next Week <span aria-hidden="true">›</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div className="timetable-calendar-week-label" aria-live="polite">
+                    <strong>{formatWeekRange(weekStart)}</strong>
+                    {isCurrentWeek && <span className="timetable-current-week-badge">Current week</span>}
+                  </div>
+                  {entries.length === 0 && (
+                    <div className="timetable-no-periods" role="status">
+                      <strong>No periods have been scheduled yet</strong>
+                      <span>Add the first period to start building this section's weekly timetable.</span>
+                    </div>
+                  )}
+                  <div className="timetable-calendar-scroll">
+                    <div
+                      className="timetable-calendar"
+                      style={{ "--calendar-day-count": calendarDays.length }}
+                      role="grid"
+                      aria-label="Weekly timetable by period and working day"
+                    >
+                      <div className="timetable-calendar-corner" role="columnheader">
+                        <span>Period</span>
+                      </div>
+                      {calendarDays.map((day) => {
+                        const dayDate = new Date(weekStart);
+                        dayDate.setDate(dayDate.getDate() + WEEKDAY_INDEX[day]);
+                        const isToday = dayDate.toDateString() === new Date().toDateString();
+                        return (
+                          <div
+                            className={`timetable-calendar-day${isToday ? " is-today" : ""}`}
+                            role="columnheader"
+                            key={day}
+                          >
+                            <span>{day.charAt(0) + day.slice(1).toLowerCase()}</span>
+                            <strong>{dayDate.toLocaleDateString(undefined, { day: "numeric" })}</strong>
+                          </div>
+                        );
+                      })}
+                      {PERIOD_NUMBERS.map((periodNumber) => {
+                        const periodEntries = entries.filter((entry) => Number(entry.periodNumber) === periodNumber);
+                        const periodMetadata = periodEntries.find((entry) => entry.periodName || entry.startTime || entry.endTime);
+                        return (
+                          <div className="timetable-calendar-row" role="row" key={periodNumber}>
+                            <div className="timetable-calendar-period" role="rowheader">
+                              <strong>{periodMetadata?.periodName || `Period ${periodNumber}`}</strong>
+                              {periodMetadata?.startTime && periodMetadata?.endTime ? (
+                                <span>{formatClockTime(periodMetadata.startTime)} – {formatClockTime(periodMetadata.endTime)}</span>
+                              ) : (
+                                <span>Period {periodNumber}</span>
+                              )}
+                            </div>
+                            {calendarDays.map((day) => {
+                              const cellEntries = periodEntries.filter((entry) => entry.dayOfWeek === day);
+                              return (
+                                <div
+                                  className={`timetable-calendar-slot${cellEntries.length ? " has-entry" : ""}`}
+                                  role="gridcell"
+                                  key={`${periodNumber}-${day}`}
+                                >
+                                  {cellEntries.map((entry) => (
+                                    <button
+                                      type="button"
+                                      className={`timetable-event timetable-event-color-${subjectColor(entry.subjectName)}${entry.status === "INACTIVE" ? " is-inactive" : ""}`}
+                                      key={entry.id}
+                                      onClick={() => setSelectedEntry(entry)}
+                                      aria-label={`${entry.subjectName || `Subject ${entry.subjectId}`}, ${entry.teacherName || `Teacher ${entry.staffId}`}, ${day}, Period ${periodNumber}`}
+                                    >
+                                      <strong>{entry.subjectName || `Subject #${entry.subjectId}`}</strong>
+                                      <span className="timetable-event-time">
+                                        {entry.startTime || entry.endTime
+                                          ? [formatClockTime(entry.startTime), formatClockTime(entry.endTime)].filter(Boolean).join(" – ")
+                                          : "Time not set"}
+                                      </span>
+                                      <span>{entry.teacherName || `Teacher #${entry.staffId}`}</span>
+                                      {entry.room && <span>Room {entry.room}</span>}
+                                    </button>
+                                  ))}
+                                  {!cellEntries.length && canCreate && canLoadFormChoices && (
+                                    <button
+                                      type="button"
+                                      className="timetable-calendar-add"
+                                      aria-label={`Add entry ${day}, Period ${periodNumber}`}
+                                      onClick={() => openForm(null, { dayOfWeek: day, periodNumber })}
+                                    >
+                                      <span aria-hidden="true">+</span> Add period
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </section>
+              )}
+          </>
+        )}
+
+      <ActionModal
+        open={Boolean(selectedEntry)}
+        title={selectedEntry?.subjectName || "Timetable entry"}
+        onClose={() => setSelectedEntry(null)}
+      >
+        {selectedEntry && (
+          <div className="timetable-entry-details">
+            <p><strong>Teacher</strong><span>{selectedEntry.teacherName || `Teacher #${selectedEntry.staffId}`}</span></p>
+            <p><strong>Day</strong><span>{selectedEntry.dayOfWeek.charAt(0) + selectedEntry.dayOfWeek.slice(1).toLowerCase()}</span></p>
+            <p><strong>Period</strong><span>{selectedEntry.periodName || `Period ${selectedEntry.periodNumber}`}</span></p>
+            <p><strong>Time</strong><span>{selectedEntry.startTime || selectedEntry.endTime
+              ? [formatClockTime(selectedEntry.startTime), formatClockTime(selectedEntry.endTime)].filter(Boolean).join(" – ")
+              : "Not set"}</span></p>
+            <p><strong>Room</strong><span>{selectedEntry.room || "Not set"}</span></p>
+            <p><strong>Status</strong><span>{selectedEntry.status || "ACTIVE"}</span></p>
+            <div className="row">
+              {canEdit && canLoadFormChoices && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const entry = selectedEntry;
+                    setSelectedEntry(null);
+                    openForm(entry);
+                  }}
+                >
+                  Edit entry
+                </button>
+              )}
+              {canDelete && (
+                <button
+                  type="button"
+                  className="danger"
+                  onClick={async () => {
+                    const entry = selectedEntry;
+                    setSelectedEntry(null);
+                    await deleteEntry(entry);
+                  }}
+                >
+                  Delete entry
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </ActionModal>
 
       <ActionModal
         open={showForm}
@@ -410,6 +648,18 @@ export default function TimetablePage() {
             <label>
               Room (optional)
               <input value={form.room} onChange={(event) => setForm({ ...form, room: event.target.value })} />
+            </label>
+            <label>
+              Period name (optional)
+              <input value={form.periodName} onChange={(event) => setForm({ ...form, periodName: event.target.value })} />
+            </label>
+            <label>
+              Start time (optional)
+              <input type="time" value={form.startTime} onChange={(event) => setForm({ ...form, startTime: event.target.value })} />
+            </label>
+            <label>
+              End time (optional)
+              <input type="time" value={form.endTime} onChange={(event) => setForm({ ...form, endTime: event.target.value })} />
             </label>
             {!subjects.length && <p className="error field-span">No active subjects are mapped to this class and academic year.</p>}
             {!eligibleTeachers.length && <p className="error field-span">No active teacher assignment matches this section and subject.</p>}

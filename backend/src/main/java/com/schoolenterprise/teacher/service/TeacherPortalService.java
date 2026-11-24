@@ -24,6 +24,7 @@ import com.schoolenterprise.staff.entity.TeacherAssignment;
 import com.schoolenterprise.staff.repository.StaffRepository;
 import com.schoolenterprise.staff.repository.TeacherAssignmentRepository;
 import com.schoolenterprise.student.entity.Student;
+import com.schoolenterprise.student.repository.EnrollmentRepository;
 import com.schoolenterprise.student.repository.StudentRepository;
 import com.schoolenterprise.teacher.dto.TeacherPortalResponse;
 import lombok.RequiredArgsConstructor;
@@ -44,6 +45,7 @@ public class TeacherPortalService {
     private final SectionRepository sectionRepository;
     private final SubjectRepository subjectRepository;
     private final AcademicYearRepository academicYearRepository;
+    private final EnrollmentRepository enrollmentRepository;
     private final StudentRepository studentRepository;
     private final TimetableEntryRepository timetableEntryRepository;
 
@@ -173,9 +175,11 @@ public class TeacherPortalService {
         if (!scope.sectionIds().contains(sectionId)) {
             throw AppException.notFound("Section not found");
         }
-        return studentRepository.findByCurrentSectionIdIn(List.of(sectionId)).stream()
-                .filter(student -> "ACTIVE".equals(student.getStatus())
-                        && sectionId.equals(student.getCurrentSectionId()))
+        Section section = sectionRepository.findById(sectionId)
+                .filter(value -> scope.academicYearIds().contains(value.getAcademicYearId()))
+                .orElseThrow(() -> AppException.notFound("Section not found"));
+        return enrollmentRepository.findActiveEnrolledStudentsBySectionIdAndAcademicYearId(
+                        sectionId, section.getAcademicYearId()).stream()
                 .map(this::studentView)
                 .toList();
     }

@@ -27,6 +27,7 @@ import com.schoolenterprise.staff.entity.Staff;
 import com.schoolenterprise.staff.entity.TeacherAssignment;
 import com.schoolenterprise.staff.repository.StaffRepository;
 import com.schoolenterprise.staff.repository.TeacherAssignmentRepository;
+import com.schoolenterprise.student.entity.Student;
 import com.schoolenterprise.student.repository.ClassHistoryRepository;
 import com.schoolenterprise.student.repository.EnrollmentRepository;
 import com.schoolenterprise.student.repository.StudentRepository;
@@ -78,6 +79,29 @@ class AcademicsTimetableServiceTest {
         when(schoolWorkingDayRepository.findBySchoolIdOrderByDisplayOrderAsc(1L)).thenReturn(List.of());
 
         assertEquals(List.of(), academicsService.timetableWorkingDays().days());
+    }
+
+    @Test
+    void sectionSummaryCountsOnlyActiveEnrolledStudentsForItsAcademicYear() {
+        Section section = new Section();
+        section.setId(12L);
+        section.setName("A");
+        section.setClassId(3L);
+        section.setAcademicYearId(2026L);
+        section.setStatus("ACTIVE");
+        SchoolClass schoolClass = new SchoolClass();
+        schoolClass.setName("Class 12");
+        AcademicYear academicYear = new AcademicYear();
+        academicYear.setName("2026-2027");
+        when(classRepository.findById(3L)).thenReturn(java.util.Optional.of(schoolClass));
+        when(academicYearRepository.findById(2026L)).thenReturn(java.util.Optional.of(academicYear));
+        when(enrollmentRepository.findActiveEnrolledStudentsBySectionIdAndAcademicYearId(12L, 2026L))
+                .thenReturn(List.of(new Student(), new Student()));
+
+        var summary = academicsService.sectionSummary(section);
+
+        assertEquals(2L, summary.studentCount());
+        verify(enrollmentRepository).findActiveEnrolledStudentsBySectionIdAndAcademicYearId(12L, 2026L);
     }
 
     @Test

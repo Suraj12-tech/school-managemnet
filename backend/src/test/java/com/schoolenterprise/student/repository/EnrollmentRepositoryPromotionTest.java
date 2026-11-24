@@ -56,6 +56,29 @@ class EnrollmentRepositoryPromotionTest {
         assertEquals(List.of(eligible.getId()), results.stream().map(Enrollment::getId).toList());
     }
 
+    @Test
+    void rosterQueryReturnsActiveEnrolledStudentsForTheSectionsAcademicYearOnly() {
+        Section section = sectionFor("Class 12", "A", "ACTIVE");
+        Section otherSection = createSection(section.getClassId(), "B", "ACTIVE");
+        Section otherYearSection = createSectionForYear(section.getClassId(), "A", SOURCE_YEAR_ID + 1);
+
+        Student eligible = studentIn(section, "ACTIVE");
+        eligible.setCurrentSectionId(otherSection.getId());
+        studentRepository.saveAndFlush(eligible);
+        enrollmentFor(eligible, section, "ENROLLED");
+
+        enrollmentFor(studentIn(section, "INACTIVE"), section, "ENROLLED");
+        enrollmentFor(studentIn(section, "ACTIVE"), section, "LEFT");
+        enrollmentFor(studentIn(section, "ACTIVE"), section, "ENROLLED", SOURCE_YEAR_ID + 1);
+        enrollmentFor(studentIn(otherSection, "ACTIVE"), otherSection, "ENROLLED");
+        enrollmentFor(studentIn(otherYearSection, "ACTIVE"), otherYearSection, "ENROLLED");
+
+        List<Student> students = enrollmentRepository
+                .findActiveEnrolledStudentsBySectionIdAndAcademicYearId(section.getId(), SOURCE_YEAR_ID);
+
+        assertEquals(List.of(eligible.getId()), students.stream().map(Student::getId).toList());
+    }
+
     private Section sectionFor(String className, String sectionName, String status) {
         SchoolClass schoolClass = new SchoolClass();
         schoolClass.setSchoolId(1L);
@@ -67,9 +90,17 @@ class EnrollmentRepositoryPromotionTest {
     }
 
     private Section createSection(Long classId, String sectionName, String status) {
+        return createSectionForYear(classId, sectionName, SOURCE_YEAR_ID, status);
+    }
+
+    private Section createSectionForYear(Long classId, String sectionName, Long academicYearId) {
+        return createSectionForYear(classId, sectionName, academicYearId, "ACTIVE");
+    }
+
+    private Section createSectionForYear(Long classId, String sectionName, Long academicYearId, String status) {
         Section section = new Section();
         section.setClassId(classId);
-        section.setAcademicYearId(SOURCE_YEAR_ID);
+        section.setAcademicYearId(academicYearId);
         section.setName(sectionName);
         section.setStatus(status);
         return sectionRepository.saveAndFlush(section);
@@ -86,10 +117,14 @@ class EnrollmentRepositoryPromotionTest {
     }
 
     private Enrollment enrollmentFor(Student student, Section section, String status) {
+        return enrollmentFor(student, section, status, section.getAcademicYearId());
+    }
+
+    private Enrollment enrollmentFor(Student student, Section section, String status, Long academicYearId) {
         Enrollment enrollment = new Enrollment();
         enrollment.setStudentId(student.getId());
         enrollment.setSectionId(section.getId());
-        enrollment.setAcademicYearId(SOURCE_YEAR_ID);
+        enrollment.setAcademicYearId(academicYearId);
         enrollment.setStatus(status);
         return enrollmentRepository.saveAndFlush(enrollment);
     }

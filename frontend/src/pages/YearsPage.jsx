@@ -3,6 +3,9 @@ import { api } from "../api/client.js";
 import ActionModal from "../components/ActionModal.jsx";
 import PageHeader from "../components/PageHeader.jsx";
 import StatusBadge from "../components/StatusBadge.jsx";
+import TableWrap from "../components/TableWrap.jsx";
+import { useConfirmation } from "../components/ConfirmationProvider.jsx";
+import FormField from "../components/FormField.jsx";
 
 const EVENT_TYPES = [
   { value: "SCHOOL_EVENT", label: "School Event", colorClass: "school_event" },
@@ -18,6 +21,7 @@ const emptyTerm = { name: "", startDate: "", endDate: "", academicYearId: "", st
 const emptyEvent = { title: "", eventType: "SCHOOL_EVENT", startDate: "", endDate: "", description: "", academicYearId: "", status: "ACTIVE" };
 
 export default function YearsPage() {
+  const confirm = useConfirmation();
   const [activeTab, setActiveTab] = useState("calendar"); // "calendar" | "years-terms"
   const [years, setYears] = useState([]);
   const [terms, setTerms] = useState([]);
@@ -180,7 +184,7 @@ export default function YearsPage() {
   }
 
   async function removeTerm(id) {
-    if (!window.confirm("Delete this term? This cannot be undone.")) return;
+    if (!await confirm({ title: "Delete term?", message: "This cannot be undone.", confirmLabel: "Delete term", destructive: true })) return;
     try {
       setError("");
       await api("/api/terms/" + id + "/delete", "POST");
@@ -300,7 +304,7 @@ export default function YearsPage() {
   }
 
   async function removeEvent(id) {
-    if (!window.confirm("Delete this calendar event? This cannot be undone.")) return;
+    if (!await confirm({ title: "Delete calendar event?", message: "This cannot be undone.", confirmLabel: "Delete event", destructive: true })) return;
     try {
       setError("");
       await api(`/api/calendar-events/${id}/delete`, "POST");
@@ -849,13 +853,12 @@ export default function YearsPage() {
           </div>
           <ActionModal open={showYearForm} title={editingYearId ? "Edit academic year" : "Create academic year"} onClose={cancelYearEdit}>
             <form className="card form-card" onSubmit={saveYear}>
-              <input required placeholder="2026-2027" value={year.name} onChange={(e) => setYear({ ...year, name: e.target.value })} />
-              <input required type="date" value={year.startDate} onChange={(e) => setYear({ ...year, startDate: e.target.value })} />
-              <input required type="date" value={year.endDate} onChange={(e) => setYear({ ...year, endDate: e.target.value })} />
-              <label>Academic year status</label>
-              <select value={year.status} onChange={(e) => setYear({ ...year, status: e.target.value })}>
+              <FormField label="Academic year name" required><input required value={year.name} onChange={(e) => setYear({ ...year, name: e.target.value })} /></FormField>
+              <FormField label="Start date" required><input required type="date" value={year.startDate} onChange={(e) => setYear({ ...year, startDate: e.target.value })} /></FormField>
+              <FormField label="End date" required><input required type="date" value={year.endDate} onChange={(e) => setYear({ ...year, endDate: e.target.value })} /></FormField>
+              <FormField label="Academic year status"><select value={year.status} onChange={(e) => setYear({ ...year, status: e.target.value })}>
                 <option value="RUNNING">Running</option><option value="END">End</option>
-              </select>
+              </select></FormField>
               <div className="row">
                 <button>{editingYearId ? "Update year" : "Create year"}</button>
                 <button type="button" className="secondary" onClick={cancelYearEdit}>Cancel</button>
@@ -864,13 +867,13 @@ export default function YearsPage() {
           </ActionModal>
 
           <h3>Academic Year List</h3>
-          <table>
+          <TableWrap label="Academic years"><table>
             <thead><tr><th>Academic Year</th><th>Start</th><th>End</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {years.map((item) => (
                 <tr key={item.id}>
                   <td><button type="button" className="linkish" onClick={() => setSelectedYear(item)}>{item.name}</button></td>
-                  <td>{item.startDate}</td><td>{item.endDate}</td><td>{yearDisplayStatus(item)}</td>
+                  <td>{item.startDate}</td><td>{item.endDate}</td><td><StatusBadge value={yearDisplayStatus(item)} /></td>
                   <td>
                     <button type="button" className="secondary" onClick={() => editYear(item)}>Edit</button>{" "}
                     {!item.currentYear && item.status === "ACTIVE" && <button type="button" onClick={() => setCurrent(item.id)}>Set current</button>}{" "}
@@ -891,13 +894,13 @@ export default function YearsPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></TableWrap>
 
           {selectedYear && (
             <div className="card">
               <h3>{selectedYear.name}</h3>
               <p>{selectedYear.startDate} to {selectedYear.endDate}</p>
-              <p>Status: {selectedYear.status} &middot; Current: {selectedYear.currentYear ? "Yes" : "No"}</p>
+              <p>Status: <StatusBadge value={selectedYear.status} /> &middot; Current: {selectedYear.currentYear ? "Yes" : "No"}</p>
               <div className="row">
                 <button
                   type="button"
@@ -915,16 +918,16 @@ export default function YearsPage() {
 
           <ActionModal open={showTermForm} title={editingTermId ? "Edit term" : "Create term"} onClose={cancelTermEdit}>
             <form className="card form-card" onSubmit={saveTerm}>
-              <select required value={term.academicYearId} onChange={(e) => setTerm({ ...term, academicYearId: e.target.value })}>
+              <FormField label="Academic year" required><select required value={term.academicYearId} onChange={(e) => setTerm({ ...term, academicYearId: e.target.value })}>
                 <option value="">Select year</option>
                 {years.filter((item) => item.status !== "ARCHIVED").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>
-              <input required placeholder="Term 1" value={term.name} onChange={(e) => setTerm({ ...term, name: e.target.value })} />
-              <input required type="date" value={term.startDate} onChange={(e) => setTerm({ ...term, startDate: e.target.value })} />
-              <input required type="date" value={term.endDate} onChange={(e) => setTerm({ ...term, endDate: e.target.value })} />
-              <select value={term.status} onChange={(e) => setTerm({ ...term, status: e.target.value })}>
+              </select></FormField>
+              <FormField label="Term name" required><input required value={term.name} onChange={(e) => setTerm({ ...term, name: e.target.value })} /></FormField>
+              <FormField label="Start date" required><input required type="date" value={term.startDate} onChange={(e) => setTerm({ ...term, startDate: e.target.value })} /></FormField>
+              <FormField label="End date" required><input required type="date" value={term.endDate} onChange={(e) => setTerm({ ...term, endDate: e.target.value })} /></FormField>
+              <FormField label="Term status"><select value={term.status} onChange={(e) => setTerm({ ...term, status: e.target.value })}>
                 <option>ACTIVE</option><option>INACTIVE</option>
-              </select>
+              </select></FormField>
               <div className="row">
                 <button>{editingTermId ? "Update term" : "Create term"}</button>
                 <button type="button" className="secondary" onClick={cancelTermEdit}>Cancel</button>
@@ -938,7 +941,7 @@ export default function YearsPage() {
             return (
               <div className="card" key={yearItem.id}>
                 <h3>{yearItem.name} <span className="muted">({yearDisplayStatus(yearItem)})</span></h3>
-                <table>
+                <TableWrap label={`Terms for ${yearItem.name}`}><table>
                   <thead><tr><th>Term</th><th>Start</th><th>End</th><th>Status</th><th>Actions</th></tr></thead>
                   <tbody>
                     {yearTerms.length === 0 && <tr><td colSpan="5" className="muted">No terms added</td></tr>}
@@ -954,7 +957,7 @@ export default function YearsPage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></TableWrap>
               </div>
             );
           })}

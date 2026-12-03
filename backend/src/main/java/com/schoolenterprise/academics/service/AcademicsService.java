@@ -665,7 +665,7 @@ public class AcademicsService {
                 yearName,
                 section.getClassTeacherStaffId(),
                 teacherName,
-                enrollmentRepository.findBySectionIdAndAcademicYearId(
+                enrollmentRepository.findActiveEnrolledStudentsBySectionIdAndAcademicYearId(
                         section.getId(), section.getAcademicYearId()).size(),
                 section.getStatus());
     }

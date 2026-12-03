@@ -3,6 +3,8 @@ import { api } from "../api/client.js";
 import PageHeader from "../components/PageHeader.jsx";
 import StatusBadge from "../components/StatusBadge.jsx";
 import { exportCsv } from "../utils/exportCsv.js";
+import FormField from "../components/FormField.jsx";
+import TableWrap from "../components/TableWrap.jsx";
 
 export default function ReportsPage() {
   const [report, setReport] = useState({ dues: [], collections: [], summary: {} });
@@ -47,61 +49,108 @@ export default function ReportsPage() {
 
   const summary = report.summary || {};
   return (
-    <div>
+    <div className="fee-dues-reports-page">
       <PageHeader title="Fee dues & collection reports" description="Filter balances and collections by academic period, class, and status." />
       {error && <p className="error">{error}</p>}
-      <form className="card form-card" onSubmit={applyFilters}>
+      <form className="card form-card fee-dues-filters" onSubmit={applyFilters}>
         <h3>Filters</h3>
-        <select value={filters.academicYearId} onChange={(e) => updateFilter("academicYearId", e.target.value)}>
+        <FormField label="Academic year"><select value={filters.academicYearId} onChange={(e) => updateFilter("academicYearId", e.target.value)}>
           <option value="">All academic years</option>
           {years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}
-        </select>
-        <select value={filters.classId} onChange={(e) => updateFilter("classId", e.target.value)}>
+        </select></FormField>
+        <FormField label="Class"><select value={filters.classId} onChange={(e) => updateFilter("classId", e.target.value)}>
           <option value="">All classes</option>
           {classes.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.name}</option>)}
-        </select>
-        <select value={filters.sectionId} onChange={(e) => updateFilter("sectionId", e.target.value)}>
+        </select></FormField>
+        <FormField label="Section"><select value={filters.sectionId} onChange={(e) => updateFilter("sectionId", e.target.value)}>
           <option value="">All sections</option>
           {sections.filter((section) => !filters.classId || String(section.classId) === String(filters.classId))
             .map((section) => <option key={section.id} value={section.id}>{section.name} ({section.className})</option>)}
-        </select>
-        <select value={filters.status} onChange={(e) => updateFilter("status", e.target.value)}>
+        </select></FormField>
+        <FormField label="Status"><select value={filters.status} onChange={(e) => updateFilter("status", e.target.value)}>
           <option value="">All statuses</option><option>DUE</option><option>PARTIAL</option><option>PAID</option>
-        </select>
-        <input type="date" value={filters.from} onChange={(e) => updateFilter("from", e.target.value)} />
-        <input type="date" value={filters.to} onChange={(e) => updateFilter("to", e.target.value)} />
-        <button type="submit">Apply Filters</button>
-        <button type="button" onClick={clearFilters}>Clear</button>
+        </select></FormField>
+        <FormField label="From date"><input type="date" value={filters.from} onChange={(e) => updateFilter("from", e.target.value)} /></FormField>
+        <FormField label="To date"><input type="date" value={filters.to} onChange={(e) => updateFilter("to", e.target.value)} /></FormField>
+        <div className="fee-dues-filter-actions">
+          <button type="submit">Apply Filters</button>
+          <button type="button" className="secondary" onClick={clearFilters}>Clear</button>
+        </div>
       </form>
 
-      <h3>Collection Summary</h3>
-      <div className="card">
-        <button type="button" className="secondary" onClick={() => exportCsv("fee-collection-report.csv", report.collections || [])}>Export collection report</button>{" "}
-        <strong>Total Due: {Number(summary.totalDue || 0).toFixed(2)}</strong>{" | "}
-        <strong>Total Collected: {Number(summary.totalCollected || 0).toFixed(2)}</strong>{" | "}
-        <strong>Total Concession: {Number(summary.totalConcession || 0).toFixed(2)}</strong>{" | "}
-        <strong>Outstanding: {Number(summary.outstanding || 0).toFixed(2)}</strong>
-      </div>
+      <section className="fee-dues-summary" aria-labelledby="fee-dues-summary-title">
+        <div className="fee-dues-summary-heading">
+          <div>
+            <h3 id="fee-dues-summary-title">Collection Summary</h3>
+            <p className="muted">Overview of amounts due, collected, and outstanding.</p>
+          </div>
+          <button type="button" className="secondary"
+            onClick={() => exportCsv("fee-collection-report.csv", report.collections || [])}>
+            Export collection report
+          </button>
+        </div>
+        <div className="fee-dues-summary-grid">
+          <article className="fee-dues-summary-card fee-dues-total-due">
+            <span>Total Due</span>
+            <strong>{Number(summary.totalDue || 0).toFixed(2)}</strong>
+          </article>
+          <article className="fee-dues-summary-card fee-dues-total-collected">
+            <span>Total Collected</span>
+            <strong>{Number(summary.totalCollected || 0).toFixed(2)}</strong>
+          </article>
+          <article className="fee-dues-summary-card fee-dues-total-concession">
+            <span>Total Concession</span>
+            <strong>{Number(summary.totalConcession || 0).toFixed(2)}</strong>
+          </article>
+          <article className="fee-dues-summary-card fee-dues-outstanding">
+            <span>Outstanding</span>
+            <strong>{Number(summary.outstanding || 0).toFixed(2)}</strong>
+          </article>
+        </div>
+      </section>
 
-      <h3>Outstanding Dues</h3>
-      <table>
-        <thead><tr><th>Student</th><th>Class</th><th>Section</th><th>Total Due</th><th>Paid</th><th>Concession</th><th>Outstanding</th><th>Status</th></tr></thead>
-        <tbody>{report.dues.map((row) => <tr key={row.id}>
-          <td>{row.student || row.studentId}</td><td>{row.className || "-"}</td><td>{row.section || "-"}</td>
-          <td>{Number(row.totalDue).toFixed(2)}</td><td>{Number(row.totalPaid).toFixed(2)}</td>
-          <td>{Number(row.concessionAmount).toFixed(2)}</td><td>{Number(row.outstanding).toFixed(2)}</td><td><StatusBadge value={row.status} /></td>
-        </tr>)}</tbody>
-      </table>
+      <section className="fee-dues-records" aria-labelledby="fee-dues-records-title">
+        <div className="fee-dues-records-heading">
+          <div>
+            <h3 id="fee-dues-records-title">Outstanding Dues</h3>
+            <p className="muted">Student balances matching the selected filters.</p>
+          </div>
+        </div>
+        <TableWrap label="Outstanding student dues">
+          <table className="fee-dues-table">
+            <colgroup>
+              <col className="fee-dues-column-student" />
+              <col className="fee-dues-column-class" />
+              <col className="fee-dues-column-section" />
+              <col className="fee-dues-column-total" />
+              <col className="fee-dues-column-paid" />
+              <col className="fee-dues-column-concession" />
+              <col className="fee-dues-column-outstanding" />
+              <col className="fee-dues-column-status" />
+            </colgroup>
+            <thead><tr><th>Student</th><th>Class</th><th>Section</th><th>Total Due</th><th>Paid</th><th>Concession</th><th>Outstanding</th><th>Status</th></tr></thead>
+            <tbody>{report.dues.map((row) => <tr key={row.id}>
+              <td className="fee-dues-student">{row.student || row.studentId}</td>
+              <td>{row.className || "-"}</td><td>{row.section || "-"}</td>
+              <td className="fee-dues-amount">{Number(row.totalDue).toFixed(2)}</td>
+              <td className="fee-dues-amount">{Number(row.totalPaid).toFixed(2)}</td>
+              <td className="fee-dues-amount">{Number(row.concessionAmount).toFixed(2)}</td>
+              <td className="fee-dues-amount"><strong>{Number(row.outstanding).toFixed(2)}</strong></td>
+              <td><StatusBadge value={row.status} /></td>
+            </tr>)}</tbody>
+          </table>
+        </TableWrap>
+      </section>
 
       <h3>Collection / Receipt Report</h3>
-      <table>
+      <TableWrap label="Fee collections and receipts"><table>
         <thead><tr><th>Receipt No</th><th>Date</th><th>Student</th><th>Amount</th><th>Payment Method</th><th>Invoice</th><th>View</th></tr></thead>
         <tbody>{report.collections.map((row) => <tr key={row.id}>
           <td>{row.receiptNumber}</td><td>{row.paymentDate || row.issuedOn}</td><td>{row.student || "-"}</td>
           <td>{Number(row.amount || 0).toFixed(2)}</td><td>{row.paymentMethod || "-"}</td><td>{row.invoiceNumber || "-"}</td>
           <td><button type="button" onClick={() => setReceipt(row)}>View</button></td>
         </tr>)}</tbody>
-      </table>
+      </table></TableWrap>
 
       {receipt && <div className="card">
         <h3>Receipt {receipt.receiptNumber}</h3>

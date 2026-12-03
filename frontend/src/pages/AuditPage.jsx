@@ -3,6 +3,8 @@ import { api } from "../api/client.js";
 import PageHeader from "../components/PageHeader.jsx";
 import TableWrap from "../components/TableWrap.jsx";
 import { exportCsv } from "../utils/exportCsv.js";
+import FormField from "../components/FormField.jsx";
+import { EmptyState, ErrorState } from "../components/StateMessage.jsx";
 
 const emptyFilters = { userId: "", module: "", action: "", from: "", to: "" };
 
@@ -31,6 +33,11 @@ export default function AuditPage() {
     load().catch((err) => setError(err.message));
   }
 
+  function retry() {
+    setError("");
+    load().catch((err) => setError(err.message));
+  }
+
   function clear() {
     setFilters(emptyFilters);
     setError("");
@@ -40,32 +47,32 @@ export default function AuditPage() {
   return (
     <div>
       <PageHeader title="Audit log" description="Review important actions performed across the administrator portal." />
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorState message={error} onRetry={retry} />}
       <form className="card form-card" onSubmit={apply}>
-        <select value={filters.userId} onChange={(e) => setFilters({ ...filters, userId: e.target.value })}>
+        <FormField label="User"><select value={filters.userId} onChange={(e) => setFilters({ ...filters, userId: e.target.value })}>
           <option value="">All users</option>
           {users.map((user) => <option key={user.id} value={user.id}>{user.name} ({user.email})</option>)}
-        </select>
-        <select value={filters.module} onChange={(e) => setFilters({ ...filters, module: e.target.value })}>
+        </select></FormField>
+        <FormField label="Module"><select value={filters.module} onChange={(e) => setFilters({ ...filters, module: e.target.value })}>
           <option value="">All modules</option>
           <option value="users">Users</option><option value="students">Students</option>
           <option value="staff">Staff</option><option value="classes">Classes</option>
           <option value="school">School</option><option value="fees">Fees</option>
           <option value="finance">Finance</option>
           <option value="audit">Audit</option>
-        </select>
-        <select value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })}>
+        </select></FormField>
+        <FormField label="Action"><select value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })}>
           <option value="">All actions</option>
           {["CREATE", "EDIT", "DELETE", "LOGIN", "LOGOUT", "APPROVE", "FORGOT-PASSWORD", "RESET-PASSWORD"].map((action) =>
             <option key={action} value={action.toLowerCase()}>{action}</option>)}
-        </select>
-        <input type="date" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} />
-        <input type="date" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} />
+        </select></FormField>
+        <FormField label="From date"><input type="date" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} /></FormField>
+        <FormField label="To date"><input type="date" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} /></FormField>
         <button type="submit">Apply Filters</button>
         <button type="button" onClick={clear}>Clear</button>
         <button type="button" className="secondary" onClick={() => exportCsv("audit-log.csv", rows)}>Export</button>
       </form>
-      <TableWrap>
+      {error ? null : !rows.length ? <EmptyState title="No audit events found" message="Try adjusting the filters or check again later." /> : <TableWrap label="Audit log">
       <table>
         <thead><tr><th>When</th><th>User</th><th>Module</th><th>Action</th><th>Entity</th><th>Details</th><th>View</th></tr></thead>
         <tbody>{rows.map((row) => <tr key={row.id}>
@@ -76,7 +83,7 @@ export default function AuditPage() {
           <td><button type="button" onClick={() => setSelected(row)}>View</button></td>
         </tr>)}</tbody>
       </table>
-      </TableWrap>
+      </TableWrap>}
       {selected && <div className="card">
         <h3>Audit Details</h3>
         <p>Timestamp: {selected.createdAt}</p>

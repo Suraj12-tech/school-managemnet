@@ -5,6 +5,7 @@ import { api } from "../api/client.js";
 import PageHeader from "../components/PageHeader.jsx";
 import StatusBadge from "../components/StatusBadge.jsx";
 import TableWrap from "../components/TableWrap.jsx";
+import FormField from "../components/FormField.jsx";
 
 const tabs = [
   ["overview", "Overview"],
@@ -18,6 +19,18 @@ const weekDays = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATUR
 
 function assignmentTypeLabel(type) {
   return type === "CLASS_TEACHER" ? "Class Teacher" : "Subject Teacher";
+}
+
+function staffCategoryLabel(category) {
+  if (category === "TEACHING") return "Teaching";
+  if (category === "NON_TEACHING") return "Non-Teaching";
+  return "Unclassified";
+}
+
+function staffCategoryClass(category) {
+  if (category === "TEACHING") return "teaching";
+  if (category === "NON_TEACHING") return "non-teaching";
+  return "unclassified";
 }
 
 export default function TeacherProfilePage() {
@@ -210,7 +223,7 @@ export default function TeacherProfilePage() {
     <div>
       <PageHeader
         title={staff.fullName}
-        description={`${staff.designation || "Teacher"} · Employee ID ${staff.employeeId}`}
+        description={`${staff.designation || "Staff member"} · Employee ID ${staff.employeeId}`}
         actions={<>
           <Link to="/staff" className="teacher-profile-back">Back to Staff List</Link>
           {can("staff", "edit") && <button type="button" onClick={() => navigate(`/staff?edit=${staff.id}`)}>Edit Profile</button>}
@@ -219,7 +232,12 @@ export default function TeacherProfilePage() {
       {error && <p className="error">{error}</p>}
 
       <section className="card teacher-profile-header">
-        <div><span className="muted">Department</span><strong>{staff.departmentName || "—"}</strong></div>
+        <div><span className="muted">Category</span><strong>
+          <span className={`staff-category-badge ${staffCategoryClass(staff.staffCategory)}`}>
+            {staffCategoryLabel(staff.staffCategory)}
+          </span>
+        </strong></div>
+        <div><span className="muted">Department</span><strong>{staff.departmentName || "Not Assigned"}</strong></div>
         <div><span className="muted">Email</span><strong>{staff.email || "—"}</strong></div>
         <div><span className="muted">Phone</span><strong>{staff.phone || "—"}</strong></div>
         <div><span className="muted">Status</span><StatusBadge value={staff.status} /></div>
@@ -237,7 +255,7 @@ export default function TeacherProfilePage() {
         </label>
       </section>
 
-      <div className="tabs" role="tablist" aria-label="Teacher profile sections">
+      <div className="tabs" role="tablist" aria-label="Staff profile sections">
         {visibleTabs.map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={activeTab === value}
             className={activeTab === value ? "tab active" : "tab"}
@@ -248,11 +266,16 @@ export default function TeacherProfilePage() {
       </div>
 
       {activeTab === "overview" && <section className="card teacher-overview-grid">
-        <h3>Teacher information</h3>
+        <h3>Staff information</h3>
         <div><span className="muted">Full Name</span><strong>{staff.fullName}</strong></div>
         <div><span className="muted">Employee ID</span><strong>{staff.employeeId}</strong></div>
-        <div><span className="muted">Designation</span><strong>{staff.designation || "—"}</strong></div>
-        <div><span className="muted">Department</span><strong>{staff.departmentName || "—"}</strong></div>
+        <div><span className="muted">Designation</span><strong>{staff.designation || "Not Assigned"}</strong></div>
+        <div><span className="muted">Category</span><strong>
+          <span className={`staff-category-badge ${staffCategoryClass(staff.staffCategory)}`}>
+            {staffCategoryLabel(staff.staffCategory)}
+          </span>
+        </strong></div>
+        <div><span className="muted">Department</span><strong>{staff.departmentName || "Not Assigned"}</strong></div>
         <div><span className="muted">Email</span><strong>{staff.email || "—"}</strong></div>
         <div><span className="muted">Phone</span><strong>{staff.phone || "—"}</strong></div>
         <div><span className="muted">Status</span><StatusBadge value={staff.status} /></div>
@@ -262,7 +285,7 @@ export default function TeacherProfilePage() {
 
       {activeTab === "assignments" && !tabLoading && <section className="card">
         <div className="teacher-filter-row">
-          <input placeholder="Search assignments" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <FormField label="Search assignments"><input placeholder="Subject, class, section, or status" value={search} onChange={(event) => setSearch(event.target.value)} /></FormField>
           <select value={assignmentTypeFilter} onChange={(event) => setAssignmentTypeFilter(event.target.value)}>
             <option value="ALL">All assignment types</option>
             <option value="SUBJECT_TEACHER">Subject Teacher</option>
@@ -332,8 +355,8 @@ export default function TeacherProfilePage() {
 
       {activeTab === "students" && !tabLoading && <section className="card">
         <div className="teacher-filter-row teacher-student-filters">
-          <input placeholder="Search name, admission ID, class or section" value={search}
-            onChange={(event) => setSearch(event.target.value)} />
+          <FormField label="Search students"><input placeholder="Name, admission ID, class, or section" value={search}
+            onChange={(event) => setSearch(event.target.value)} /></FormField>
           <select value={classFilter} onChange={(event) => {
             setClassFilter(event.target.value);
             setSectionFilter("ALL");

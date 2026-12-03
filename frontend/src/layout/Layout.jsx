@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.jsx";
 import { api } from "../api/client.js";
 import PasswordField from "../components/PasswordField.jsx";
+import ConfirmationProvider from "../components/ConfirmationProvider.jsx";
 
 const groups = [
   {
@@ -197,7 +198,9 @@ export default function Layout() {
             )}
           </div>
         </header>
-        <main className="content"><Outlet /></main>
+        <ConfirmationProvider>
+          <main className="content"><Outlet /></main>
+        </ConfirmationProvider>
       </div>
       {dialog && <div className="modal-backdrop" role="presentation" onClick={() => setDialog(null)}>
         <div className="modal-card" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>

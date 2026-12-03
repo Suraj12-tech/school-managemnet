@@ -5,6 +5,7 @@ import PasswordField from "../components/PasswordField.jsx";
 import PageHeader from "../components/PageHeader.jsx";
 import StatusBadge from "../components/StatusBadge.jsx";
 import TableWrap from "../components/TableWrap.jsx";
+import FormField from "../components/FormField.jsx";
 
 const emptyForm = {
   username: "", email: "", password: "", fullName: "", phone: "", status: "ACTIVE",
@@ -148,24 +149,24 @@ export default function UsersPage() {
       {message && <p className="ok">{message}</p>}
       <ActionModal open={showForm} title={selectedId ? "Edit user" : "Create user"} onClose={closeForm}>
         <form className="card form-card" onSubmit={save}>
-          <input required placeholder="Username" value={form.username}
-            onChange={(e) => setForm({ ...form, username: e.target.value })} />
-          <input required type="email" placeholder="Email" value={form.email}
-            onChange={(e) => setForm({ ...form, email: e.target.value })} />
-          <PasswordField placeholder={selectedId ? "Temporary password (optional)" : "Temporary password"}
+          <FormField label="Username" required><input required value={form.username}
+            onChange={(e) => setForm({ ...form, username: e.target.value })} /></FormField>
+          <FormField label="Email" required><input required type="email" value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })} /></FormField>
+          <FormField label={selectedId ? "Temporary password (optional)" : "Temporary password"}><PasswordField
             value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })} />
-          <input required placeholder="Full name" value={form.fullName}
-            onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
-          <input placeholder="Phone" value={form.phone}
-            onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-          <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+            onChange={(e) => setForm({ ...form, password: e.target.value })} /></FormField>
+          <FormField label="Full name" required><input required value={form.fullName}
+            onChange={(e) => setForm({ ...form, fullName: e.target.value })} /></FormField>
+          <FormField label="Phone"><input value={form.phone}
+            onChange={(e) => setForm({ ...form, phone: e.target.value })} /></FormField>
+          <FormField label="Status"><select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
             <option value="ACTIVE">Active</option>
             <option value="INACTIVE">Inactive</option>
-          </select>
+          </select></FormField>
           <strong>Linked Staff record</strong>
           {staffLinkConflict && <p className="error">Multiple Staff links are present. Resolve the conflict before changing this link.</p>}
-          <select disabled={staffLinkConflict} value={form.staffId}
+          <FormField label="Linked staff record"><select disabled={staffLinkConflict} value={form.staffId}
             onChange={(e) => setForm({ ...form, staffId: e.target.value })}>
             <option value="">No Staff link</option>
             {staffOptions.map((staff) => {
@@ -176,7 +177,7 @@ export default function UsersPage() {
                 {linkedElsewhere ? " (linked to another user)" : ""}
               </option>;
             })}
-          </select>
+          </select></FormField>
           <strong>Assigned roles</strong>
           <div className="chips">
             {roles.map((role) => (
@@ -189,12 +190,12 @@ export default function UsersPage() {
           <strong>Assigned scope</strong>
           {form.scopes.map((scope, index) => (
             <div className="row" key={`${scope.scopeType}-${index}`}>
-              <select value={scope.scopeType} onChange={(e) => updateScope(index, "scopeType", e.target.value)}>
+              <FormField label={`Scope type ${index + 1}`}><select value={scope.scopeType} onChange={(e) => updateScope(index, "scopeType", e.target.value)}>
                 {["SCHOOL", "CAMPUS", "CLASS", "SECTION", "SUBJECT", "STUDENT"].map((type) =>
                   <option key={type} value={type}>{type}</option>)}
-              </select>
-              <input required type="number" min="1" placeholder="Target ID" value={scope.scopeId}
-                onChange={(e) => updateScope(index, "scopeId", e.target.value)} />
+              </select></FormField>
+              <FormField label={`Target ID ${index + 1}`} required><input required type="number" min="1" value={scope.scopeId}
+                onChange={(e) => updateScope(index, "scopeId", e.target.value)} /></FormField>
               <button type="button" className="secondary"
                 onClick={() => setForm({ ...form, scopes: form.scopes.filter((_, i) => i !== index) })}>
                 Remove

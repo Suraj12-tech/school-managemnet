@@ -3,6 +3,7 @@ import { useAuth } from "../auth/AuthContext.jsx";
 import { api } from "../api/client.js";
 import ActionModal from "../components/ActionModal.jsx";
 import PageHeader from "../components/PageHeader.jsx";
+import { useConfirmation } from "../components/ConfirmationProvider.jsx";
 
 const PERIOD_NUMBERS = Array.from({ length: 12 }, (_, index) => index + 1);
 const WEEKDAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
@@ -47,6 +48,7 @@ function formatWeekRange(weekStart) {
 }
 
 export default function TimetablePage() {
+  const confirm = useConfirmation();
   const { can } = useAuth();
   const [years, setYears] = useState([]);
   const [classes, setClasses] = useState([]);
@@ -314,7 +316,12 @@ export default function TimetablePage() {
   }
 
   async function deleteEntry(entry) {
-    if (!canDelete || !window.confirm(`Delete the Period ${entry.periodNumber} entry for ${entry.subjectName || "this subject"}?`)) return;
+    if (!canDelete || !await confirm({
+      title: "Delete timetable entry?",
+      message: `Delete Period ${entry.periodNumber} for ${entry.subjectName || "this subject"}?`,
+      confirmLabel: "Delete entry",
+      destructive: true
+    })) return;
     setError("");
     setOperationSuccess("");
     try {

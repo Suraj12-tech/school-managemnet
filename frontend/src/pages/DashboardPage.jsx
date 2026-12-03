@@ -2,21 +2,27 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client.js";
 import PageHeader from "../components/PageHeader.jsx";
+import { ErrorState, LoadingState } from "../components/StateMessage.jsx";
 
 export default function DashboardPage() {
   const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
 
-  useEffect(() => {
+  function load() {
+    setError("");
     api("/api/dashboard/summary").then(setData).catch((e) => setError(e.message));
+  }
+
+  useEffect(() => {
+    load();
   }, []);
 
   if (error) {
     return (
       <div>
         <PageHeader title="Administration dashboard" description="A quick view of school activity, collections, and items that need attention." />
-        <p className="error">{error}</p>
+        <ErrorState message={error} onRetry={load} />
       </div>
     );
   }
@@ -24,7 +30,7 @@ export default function DashboardPage() {
     return (
       <div>
         <PageHeader title="Administration dashboard" description="A quick view of school activity, collections, and items that need attention." />
-        <p className="muted">Loading dashboard...</p>
+        <LoadingState>Loading dashboard...</LoadingState>
       </div>
     );
   }

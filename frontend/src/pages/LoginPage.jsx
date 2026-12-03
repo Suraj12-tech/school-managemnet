@@ -99,6 +99,7 @@ export default function LoginPage() {
             <div style={{ marginTop: "0.5rem" }}>
               <input
                 type="text"
+                aria-label="Backend API URL"
                 placeholder="e.g. http://localhost:8080"
                 value={customApiUrl}
                 onChange={(e) => setCustomApiUrl(e.target.value)}

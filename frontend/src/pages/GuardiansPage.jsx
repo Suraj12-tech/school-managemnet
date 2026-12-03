@@ -6,28 +6,58 @@ import BulkImportModal from "../components/BulkImportModal.jsx";
 import PageHeader from "../components/PageHeader.jsx";
 import StatusBadge from "../components/StatusBadge.jsx";
 import TableWrap from "../components/TableWrap.jsx";
+import FormField from "../components/FormField.jsx";
+import { useConfirmation } from "../components/ConfirmationProvider.jsx";
+import { EmptyState, ErrorState, LoadingState } from "../components/StateMessage.jsx";
 
 const emptyForm = {
   fullName: "", relationType: "FATHER", phone: "", email: "", address: "",
   occupation: "", emergencyContact: false, status: "ACTIVE"
 };
+const relationshipLabels = {
+  FATHER: "Father",
+  MOTHER: "Mother",
+  LEGAL_GUARDIAN: "Legal guardian",
+  OTHER: "Other"
+};
+
+function formatRelationship(value) {
+  return relationshipLabels[value] || value || "—";
+}
 
 export default function GuardiansPage() {
+  const confirm = useConfirmation();
   const location = useLocation();
   const navigate = useNavigate();
   const [rows, setRows] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState("");
+  const [formError, setFormError] = useState("");
+  const [message, setMessage] = useState("");
   const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [showImport, setShowImport] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [changingStatusId, setChangingStatusId] = useState(null);
 
-  async function load() {
-    try { setError(""); setRows(await api("/api/guardians")); }
-    catch (err) { setError(err.message); }
+  async function load(showLoading = true) {
+    if (showLoading) setLoading(true);
+    setError("");
+    try {
+      const result = await api("/api/guardians");
+      setRows(Array.isArray(result) ? result : []);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      if (showLoading) setLoading(false);
+    }
   }
+
   useEffect(() => { load(); }, []);
+
   useEffect(() => {
     const editId = new URLSearchParams(location.search).get("edit");
     const guardian = rows.find((row) => String(row.id) === editId);
@@ -40,43 +70,83 @@ export default function GuardiansPage() {
   function openCreate() {
     setEditingId(null);
     setForm(emptyForm);
+    setFormError("");
     setShowForm(true);
   }
 
   function closeForm() {
+    if (saving) return;
     setShowForm(false);
     setEditingId(null);
     setForm(emptyForm);
+    setFormError("");
   }
 
-  async function save(e) {
-    e.preventDefault();
+  async function save(event) {
+    event.preventDefault();
+    setSaving(true);
+    setFormError("");
+    setError("");
+    setMessage("");
     try {
-      setError("");
-      if (editingId) await api("/api/guardians/" + editingId, "PUT", form);
+      if (editingId) await api(`/api/guardians/${editingId}`, "PUT", form);
       else await api("/api/guardians", "POST", form);
-      closeForm();
-      load();
-    } catch (err) { setError(err.message); }
+      const wasEditing = Boolean(editingId);
+      setShowForm(false);
+      setEditingId(null);
+      setForm(emptyForm);
+      setMessage(wasEditing ? "Guardian details saved." : "Guardian added.");
+      await load(false);
+    } catch (err) {
+      setFormError(err.message);
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function edit(row) {
     setEditingId(row.id);
+    setFormError("");
     try {
-      const details = await api("/api/guardians/" + row.id);
+      const details = await api(`/api/guardians/${row.id}`);
       setForm({ ...emptyForm, ...details });
       setShowForm(true);
-    } catch (err) { setError(err.message); }
+    } catch (err) {
+      setError(err.message);
+    }
   }
 
   async function toggleStatus(row) {
+    if (changingStatusId === row.id) return;
+    const nextStatus = row.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
+    const accepted = await confirm({
+      title: `${nextStatus === "ACTIVE" ? "Activate" : "Deactivate"} ${row.fullName}?`,
+      message: nextStatus === "ACTIVE"
+        ? "This guardian will be marked active again."
+        : "This guardian will be marked inactive. Their saved details and student links will not be removed.",
+      confirmLabel: `${nextStatus === "ACTIVE" ? "Activate" : "Deactivate"} guardian`,
+      destructive: nextStatus === "INACTIVE"
+    });
+    if (!accepted) return;
+
+    setChangingStatusId(row.id);
+    setError("");
+    setMessage("");
     try {
-      await api("/api/guardians/" + row.id + "/status", "PATCH",
-        { status: row.status === "ACTIVE" ? "INACTIVE" : "ACTIVE" });
-      load();
-    } catch (err) { setError(err.message); }
+      await api(`/api/guardians/${row.id}/status`, "PATCH", { status: nextStatus });
+      setMessage(`Guardian ${nextStatus === "ACTIVE" ? "activated" : "deactivated"}.`);
+      await load(false);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setChangingStatusId(null);
+    }
   }
-  const guardianImportKeys = new Set(rows.map((row) => `${row.fullName || ""}|${row.phone || ""}`.toLowerCase()));
+
+  const guardianImportKeys = new Set(
+    rows.map((row) => `${row.fullName || ""}|${row.phone || ""}`.toLowerCase())
+  );
+
   function mapImportedGuardian(row) {
     return {
       fullName: row.fullName?.trim(),
@@ -89,37 +159,124 @@ export default function GuardiansPage() {
       status: row.status?.trim() || "ACTIVE"
     };
   }
-  const visibleRows = rows.filter((row) =>
-    `${row.fullName} ${row.email} ${row.phone} ${row.relationType} ${(row.students || []).map((student) => `${student.studentName} ${student.admissionNumber} ${student.relationshipType}`).join(" ")}`
-      .toLowerCase().includes(query.toLowerCase())
-  );
+
+  const searchTerm = query.trim().toLowerCase();
+  const visibleRows = rows.filter((row) => {
+    const students = row.students || [];
+    const searchable = [
+      row.fullName,
+      row.email,
+      row.phone,
+      formatRelationship(row.relationType),
+      ...students.flatMap((student) => [
+        student.studentName,
+        student.admissionNumber,
+        student.relationshipType && formatRelationship(student.relationshipType)
+      ])
+    ].filter(Boolean).join(" ").toLowerCase();
+    return searchable.includes(searchTerm)
+      && (statusFilter === "ALL" || row.status === statusFilter);
+  });
+  const activeCount = rows.filter((row) => row.status === "ACTIVE").length;
+  const inactiveCount = rows.filter((row) => row.status === "INACTIVE").length;
+
+  function resetFilters() {
+    setQuery("");
+    setStatusFilter("ALL");
+  }
 
   return (
-    <div>
-      <PageHeader title="Guardians" description="Manage guardian contact details and linked students." actions={<>
-        <button type="button" onClick={openCreate}>Add Guardian</button>
-        <button type="button" className="secondary" onClick={() => setShowImport(true)}>Import CSV</button>
-      </>} />
-      {error && <p className="error">{error}</p>}
-      <div className="card filter-bar"><input placeholder="Search guardians" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
-      <ActionModal open={showForm} title={editingId ? "Edit guardian" : "Create guardian"} onClose={closeForm}>
-        <form className="card form-card" onSubmit={save}>
-          <input required placeholder="Full name" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
-          <select value={form.relationType} onChange={(e) => setForm({ ...form, relationType: e.target.value })}>
-            <option>FATHER</option><option>MOTHER</option><option>LEGAL_GUARDIAN</option><option>OTHER</option>
+    <div className="guardians-management-page">
+      <PageHeader
+        title="Guardians"
+        description="Manage parents, their contact details and linked students."
+        actions={<>
+          <button type="button" onClick={openCreate}>Add Guardian</button>
+          <button type="button" className="secondary" onClick={() => setShowImport(true)}>Import CSV</button>
+        </>}
+      />
+
+      {message && <p className="ok guardians-notice" role="status" aria-live="polite">{message}</p>}
+      {error && <ErrorState title="Guardian information could not be loaded or updated" message={error} onRetry={() => load()} />}
+
+      <section className="guardians-summary" aria-label="Guardian summary">
+        <article className="card guardians-summary-card">
+          <span>Total Guardians</span>
+          <strong>{loading ? "—" : rows.length}</strong>
+        </article>
+        <article className="card guardians-summary-card">
+          <span>Active Guardians</span>
+          <strong>{loading ? "—" : activeCount}</strong>
+        </article>
+        <article className="card guardians-summary-card">
+          <span>Inactive Guardians</span>
+          <strong>{loading ? "—" : inactiveCount}</strong>
+        </article>
+      </section>
+
+      <section className="card guardians-toolbar" aria-label="Search and filter guardians">
+        <FormField label="Search guardians">
+          <input
+            type="search"
+            placeholder="Name, phone, email, or student"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </FormField>
+        <FormField label="Guardian status">
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+            <option value="ALL">All statuses</option>
+            <option value="ACTIVE">Active</option>
+            <option value="INACTIVE">Inactive</option>
           </select>
-          <input required placeholder="Mobile number" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-          <input required type="email" placeholder="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-          <input required placeholder="Address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
-          <input placeholder="Occupation (optional)" value={form.occupation || ""} onChange={(e) => setForm({ ...form, occupation: e.target.value })} />
-          <label><input type="checkbox" checked={form.emergencyContact} onChange={(e) => setForm({ ...form, emergencyContact: e.target.checked })} /> Emergency contact</label>
-          <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-            <option>ACTIVE</option><option>INACTIVE</option>
-          </select>
-          <div className="row"><button>{editingId ? "Update guardian" : "Save guardian"}</button>
-            {editingId && <button type="button" className="secondary" onClick={closeForm}>Cancel</button>}</div>
+        </FormField>
+        <button type="button" className="secondary guardians-reset" onClick={resetFilters}>Reset filters</button>
+      </section>
+
+      <ActionModal
+        open={showForm}
+        title={editingId ? "Edit guardian" : "Add guardian"}
+        onClose={closeForm}
+      >
+        <form className="card form-card guardians-form" onSubmit={save}>
+          {formError && <ErrorState title="Guardian could not be saved" message={formError} />}
+          <FormField label="Full name" required>
+            <input required value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} />
+          </FormField>
+          <FormField label="Relationship">
+            <select value={form.relationType} onChange={(event) => setForm({ ...form, relationType: event.target.value })}>
+              <option value="FATHER">Father</option><option value="MOTHER">Mother</option>
+              <option value="LEGAL_GUARDIAN">Legal guardian</option><option value="OTHER">Other</option>
+            </select>
+          </FormField>
+          <FormField label="Mobile number" required>
+            <input required value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
+          </FormField>
+          <FormField label="Email" required>
+            <input required type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
+          </FormField>
+          <FormField label="Address" required>
+            <input required value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} />
+          </FormField>
+          <FormField label="Occupation (optional)">
+            <input value={form.occupation || ""} onChange={(event) => setForm({ ...form, occupation: event.target.value })} />
+          </FormField>
+          <label className="guardians-emergency-option">
+            <input type="checkbox" checked={form.emergencyContact} onChange={(event) => setForm({ ...form, emergencyContact: event.target.checked })} />
+            Emergency contact
+          </label>
+          <FormField label="Status">
+            <select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}>
+              <option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option>
+            </select>
+          </FormField>
+          <div className="guardians-form-actions">
+            <button type="submit" disabled={saving}>{saving ? "Saving..." : editingId ? "Save changes" : "Add guardian"}</button>
+            <button type="button" className="secondary" onClick={closeForm} disabled={saving}>Cancel</button>
+          </div>
         </form>
       </ActionModal>
+
       <BulkImportModal
         open={showImport}
         onClose={() => { setShowImport(false); load(); }}
@@ -131,18 +288,93 @@ export default function GuardiansPage() {
         mapRow={mapImportedGuardian}
         createRow={(payload) => api("/api/guardians", "POST", payload)}
       />
-      <TableWrap>
-      <table>
-        <thead><tr><th>Name</th><th>Relation</th><th>Phone</th><th>Email</th><th>Associated students</th><th>Status</th><th /></tr></thead>
-        <tbody>{visibleRows.map((g) => <tr key={g.id}>
-          <td><Link to={`/guardians/${g.id}`}>{g.fullName}</Link></td>
-          <td>{g.relationType}</td><td>{g.phone}</td><td>{g.email}</td>
-          <td>{g.students?.length ? g.students.map((student) => `${student.studentName} (${student.admissionNumber})`).join(", ") : "None"}</td>
-          <td><StatusBadge value={g.status} /></td>
-          <td><button className="secondary" onClick={() => edit(g)}>Edit</button> <button onClick={() => toggleStatus(g)}>{g.status === "ACTIVE" ? "Deactivate" : "Activate"}</button></td>
-        </tr>)}{!visibleRows.length && <tr><td colSpan="7" className="muted">No guardians found.</td></tr>}</tbody>
-      </table>
-      </TableWrap>
+
+      <section className="card guardians-table-section" aria-labelledby="guardian-list-heading">
+        <div className="guardians-table-heading">
+          <div>
+            <h2 id="guardian-list-heading">Guardian list</h2>
+            <p>{visibleRows.length} {visibleRows.length === 1 ? "guardian" : "guardians"} shown</p>
+          </div>
+        </div>
+        {loading ? (
+          <LoadingState>Loading guardians...</LoadingState>
+        ) : error && !rows.length ? null : rows.length === 0 ? (
+          <EmptyState
+            title="No guardians yet"
+            message="Add a guardian or import a CSV file to get started."
+            action={<button type="button" onClick={openCreate}>Add Guardian</button>}
+          />
+        ) : visibleRows.length === 0 ? (
+          <EmptyState title="No guardians match these filters" message="Try changing your search or status filter." />
+        ) : (
+          <TableWrap label="Guardian list">
+            <table className="guardians-table">
+              <thead>
+                <tr>
+                  <th scope="col">Guardian</th>
+                  <th scope="col">Relationship</th>
+                  <th scope="col">Phone number</th>
+                  <th scope="col">Email</th>
+                  <th scope="col">Associated students</th>
+                  <th scope="col">Status</th>
+                  <th scope="col"><span className="guardians-sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleRows.map((guardian) => (
+                  <tr key={guardian.id}>
+                    <td>
+                      <Link className="guardian-name-link" to={`/guardians/${guardian.id}`}>{guardian.fullName}</Link>
+                    </td>
+                    <td>{formatRelationship(guardian.relationType)}</td>
+                    <td>
+                      {guardian.phone
+                        ? <a className="guardian-contact-link" href={`tel:${guardian.phone}`}>{guardian.phone}</a>
+                        : "—"}
+                    </td>
+                    <td>
+                      {guardian.email
+                        ? <a className="guardian-contact-link" href={`mailto:${guardian.email}`}>{guardian.email}</a>
+                        : "—"}
+                    </td>
+                    <td>
+                      {guardian.students?.length ? (
+                        <ul className="guardian-student-list">
+                          {guardian.students.map((student) => (
+                            <li key={student.studentId}>
+                              <Link to={`/students/${student.studentId}`}>{student.studentName}</Link>
+                              <span>Admission no. {student.admissionNumber || "—"}</span>
+                              {student.relationshipType && <span>{formatRelationship(student.relationshipType)}</span>}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : <span className="guardian-no-students">No student linked</span>}
+                    </td>
+                    <td><StatusBadge value={guardian.status} /></td>
+                    <td>
+                      <div className="guardian-row-actions">
+                        <button type="button" className="secondary" onClick={() => edit(guardian)}>Edit</button>
+                        <details className="guardian-more-actions">
+                          <summary aria-label={`More actions for ${guardian.fullName}`}>More</summary>
+                          <div>
+                            <button
+                              type="button"
+                              disabled={changingStatusId === guardian.id}
+                              onClick={() => toggleStatus(guardian)}
+                            >
+                              {guardian.status === "ACTIVE" ? "Deactivate" : "Activate"}
+                            </button>
+                          </div>
+                        </details>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+        )}
+      </section>
     </div>
   );
 }

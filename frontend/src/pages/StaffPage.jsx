@@ -7,12 +7,16 @@ import PageHeader from "../components/PageHeader.jsx";
 import StatusBadge from "../components/StatusBadge.jsx";
 import TableWrap from "../components/TableWrap.jsx";
 import { exportCsv } from "../utils/exportCsv.js";
+import FormField from "../components/FormField.jsx";
+import { useConfirmation } from "../components/ConfirmationProvider.jsx";
+import { EmptyState, ErrorState, LoadingState } from "../components/StateMessage.jsx";
 
 const emptyForm = {
   employeeId: "", fullName: "", designation: "", staffCategory: "", departmentId: "", email: "", phone: "", status: "ACTIVE"
 };
 
 export default function StaffPage() {
+  const confirm = useConfirmation();
   const location = useLocation();
   const navigate = useNavigate();
   const [rows, setRows] = useState([]);
@@ -20,12 +24,19 @@ export default function StaffPage() {
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [departmentFilter, setDepartmentFilter] = useState("ALL");
   const [showForm, setShowForm] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [changingStatusId, setChangingStatusId] = useState(null);
 
   async function load() {
+    setLoading(true);
     try {
       setError("");
       const [staff, departmentData] = await Promise.all([
@@ -34,6 +45,7 @@ export default function StaffPage() {
       setRows(staff || []);
       setDepartments(departmentData || []);
     } catch (err) { setError(err.message); }
+    finally { setLoading(false); }
   }
   useEffect(() => { load(); }, []);
   useEffect(() => {
@@ -52,6 +64,7 @@ export default function StaffPage() {
   }
 
   function closeForm() {
+    if (saving) return;
     setShowForm(false);
     setEditingId(null);
     setForm(emptyForm);
@@ -59,24 +72,34 @@ export default function StaffPage() {
 
   async function save(event) {
     event.preventDefault();
+    setSaving(true);
+    setError("");
+    setMessage("");
     try {
-      setError("");
       const payload = {
         ...form,
         departmentId: Number.parseInt(form.departmentId, 10),
         phone: form.phone || undefined
       };
+      const wasEditing = Boolean(editingId);
       await api(editingId ? `/api/staff/${editingId}` : "/api/staff",
         editingId ? "PUT" : "POST", payload);
-      closeForm();
+      setShowForm(false);
+      setEditingId(null);
+      setForm(emptyForm);
+      setMessage(wasEditing ? "Staff details saved." : "Staff member added.");
       await load();
-    } catch (err) { setError(err.message); }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
   }
 
   function departmentLabel(staff) {
     return staff.departmentName
       || departments.find((department) => String(department.id) === String(staff.departmentId))?.name
-      || "—";
+      || "Not Assigned";
   }
 
   function edit(staff) {
@@ -90,13 +113,30 @@ export default function StaffPage() {
   }
 
   async function toggleStatus(staff) {
+    if (changingStatusId === staff.id) return;
+    const nextStatus = staff.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
+    const accepted = await confirm({
+      title: `${nextStatus === "ACTIVE" ? "Activate" : "Deactivate"} ${staff.fullName}?`,
+      message: nextStatus === "ACTIVE"
+        ? "This staff member will be marked active again."
+        : "This staff member will be marked inactive. Existing teaching assignments may prevent this change.",
+      confirmLabel: `${nextStatus === "ACTIVE" ? "Activate" : "Deactivate"} staff`,
+      destructive: nextStatus === "INACTIVE"
+    });
+    if (!accepted) return;
+
+    setChangingStatusId(staff.id);
+    setError("");
+    setMessage("");
     try {
-      setError("");
-      await api(`/api/staff/${staff.id}/status`, "PATCH", {
-        status: staff.status === "ACTIVE" ? "INACTIVE" : "ACTIVE"
-      });
+      await api(`/api/staff/${staff.id}/status`, "PATCH", { status: nextStatus });
+      setMessage(`Staff member ${nextStatus === "ACTIVE" ? "activated" : "deactivated"}.`);
       await load();
-    } catch (err) { setError(err.message); }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setChangingStatusId(null);
+    }
   }
   const staffImportKeys = new Set(rows.map((staff) => String(staff.employeeId || "").trim().toLowerCase()));
   function mapImportedStaff(row) {
@@ -113,53 +153,128 @@ export default function StaffPage() {
       status: row.status?.trim() || "ACTIVE"
     };
   }
-  const visibleRows = rows.filter((staff) =>
-    `${staff.employeeId} ${staff.fullName} ${staff.designation} ${staff.email}`.toLowerCase().includes(query.toLowerCase())
-    && (statusFilter === "ALL" || staff.status === statusFilter)
-  );
+  const searchTerm = query.trim().toLowerCase();
+  const visibleRows = rows.filter((staff) => {
+    const matchesSearch = `${staff.employeeId || ""} ${staff.fullName || ""} ${staff.designation || ""} ${staff.email || ""}`
+      .toLowerCase().includes(searchTerm);
+    const matchesCategory = categoryFilter === "ALL"
+      || (staff.staffCategory || "UNCLASSIFIED") === categoryFilter;
+    const matchesDepartment = departmentFilter === "ALL"
+      || String(staff.departmentId) === departmentFilter;
+    return matchesSearch && matchesCategory && matchesDepartment
+      && (statusFilter === "ALL" || staff.status === statusFilter);
+  });
+  const teachingCount = rows.filter((staff) => staff.staffCategory === "TEACHING").length;
+  const nonTeachingCount = rows.filter((staff) => staff.staffCategory === "NON_TEACHING").length;
+
+  function resetFilters() {
+    setQuery("");
+    setStatusFilter("ALL");
+    setCategoryFilter("ALL");
+    setDepartmentFilter("ALL");
+  }
+
+  function exportVisibleStaff() {
+    exportCsv("staff.csv", visibleRows.map((staff) => ({
+      employeeId: staff.employeeId,
+      name: staff.fullName,
+      designation: staff.designation,
+      staffCategory: staff.staffCategory || "",
+      department: departmentLabel(staff),
+      email: staff.email,
+      status: staff.status
+    })));
+  }
 
   return (
-    <div>
-      <PageHeader title="Staff" description="Maintain staff records and review teaching assignments." actions={<>
+    <div className="staff-management-page">
+      <PageHeader title="Staff" description="Manage teachers and other school employees." actions={<>
         <button type="button" onClick={openCreate}>Add Staff</button>
         <button type="button" className="secondary" onClick={() => setShowImport(true)}>Import CSV</button>
       </>} />
-      {error && <p className="error">{error}</p>}
-      <div className="card filter-bar">
-        <input placeholder="Search staff" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}><option value="ALL">All statuses</option><option>ACTIVE</option><option>INACTIVE</option></select>
-        <button type="button" className="secondary" onClick={() => exportCsv("staff.csv", visibleRows.map((staff) => ({ employeeId: staff.employeeId, name: staff.fullName, designation: staff.designation, staffCategory: staff.staffCategory || "", status: staff.status })))}>Export</button>
-      </div>
-      <ActionModal open={showForm} title={editingId ? "Edit staff" : "Create staff"} onClose={closeForm}>
-        <form className="card form-card" onSubmit={save}>
-          <input required placeholder="Employee ID" value={form.employeeId}
-            onChange={(e) => setForm({ ...form, employeeId: e.target.value })} />
-          <input required placeholder="Full Name" value={form.fullName}
-            onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
-          <input required placeholder="Designation" value={form.designation}
-            onChange={(e) => setForm({ ...form, designation: e.target.value })} />
-          <select value={form.staffCategory}
+      {message && <p className="ok staff-notice" role="status" aria-live="polite">{message}</p>}
+      {error && <ErrorState title="Staff information could not be loaded or updated" message={error} onRetry={load} />}
+
+      <section className="staff-summary" aria-label="Staff summary">
+        <article className="card staff-summary-card">
+          <span>Total Staff</span>
+          <strong>{loading ? "—" : rows.length}</strong>
+        </article>
+        <article className="card staff-summary-card">
+          <span>Teaching Staff</span>
+          <strong>{loading ? "—" : teachingCount}</strong>
+        </article>
+        <article className="card staff-summary-card">
+          <span>Non-Teaching Staff</span>
+          <strong>{loading ? "—" : nonTeachingCount}</strong>
+        </article>
+      </section>
+
+      <section className="card staff-toolbar" aria-label="Search and filter staff">
+        <FormField label="Search staff">
+          <input type="search" placeholder="Name, employee ID, designation, or email" value={query}
+            onChange={(event) => setQuery(event.target.value)} />
+        </FormField>
+        <FormField label="Category">
+          <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+            <option value="ALL">All categories</option>
+            <option value="TEACHING">Teaching</option>
+            <option value="NON_TEACHING">Non-Teaching</option>
+            <option value="UNCLASSIFIED">Unclassified</option>
+          </select>
+        </FormField>
+        <FormField label="Department">
+          <select value={departmentFilter} onChange={(event) => setDepartmentFilter(event.target.value)}>
+            <option value="ALL">All departments</option>
+            {departments.map((department) =>
+              <option key={department.id} value={department.id}>{department.name}</option>)}
+          </select>
+        </FormField>
+        <FormField label="Status">
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+            <option value="ALL">All statuses</option>
+            <option value="ACTIVE">Active</option>
+            <option value="INACTIVE">Inactive</option>
+          </select>
+        </FormField>
+        <div className="staff-toolbar-actions">
+          <button type="button" className="secondary" onClick={resetFilters}>Reset filters</button>
+          <button type="button" className="secondary" onClick={exportVisibleStaff} disabled={!visibleRows.length}>
+            Export
+          </button>
+        </div>
+      </section>
+
+      <ActionModal open={showForm} title={editingId ? "Edit staff" : "Add staff"} onClose={closeForm}>
+        <form className="card form-card staff-form" onSubmit={save}>
+          <FormField label="Employee ID" required><input required value={form.employeeId}
+            onChange={(e) => setForm({ ...form, employeeId: e.target.value })} /></FormField>
+          <FormField label="Full name" required><input required value={form.fullName}
+            onChange={(e) => setForm({ ...form, fullName: e.target.value })} /></FormField>
+          <FormField label="Designation" required><input required value={form.designation}
+            onChange={(e) => setForm({ ...form, designation: e.target.value })} /></FormField>
+          <FormField label="Staff category"><select value={form.staffCategory}
             onChange={(e) => setForm({ ...form, staffCategory: e.target.value })}>
             <option value="">Unclassified</option>
             <option value="TEACHING">Teaching</option>
             <option value="NON_TEACHING">Non-teaching</option>
-          </select>
-          <select required value={form.departmentId}
+          </select></FormField>
+          <FormField label="Department" required><select required value={form.departmentId}
             onChange={(e) => setForm({ ...form, departmentId: e.target.value })}>
-            <option value="">Department</option>
-            {departments.filter((d) => d.status !== "INACTIVE").map((d) =>
+            <option value="">Choose a department</option>
+            {departments.filter((d) => d.status !== "INACTIVE" || String(d.id) === String(form.departmentId)).map((d) =>
               <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
-          <input required type="email" placeholder="Email" value={form.email}
-            onChange={(e) => setForm({ ...form, email: e.target.value })} />
-          <input placeholder="Phone (optional)" value={form.phone}
-            onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-          <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-            <option>ACTIVE</option><option>INACTIVE</option>
-          </select>
-          <div className="row">
-            <button>{editingId ? "Save changes" : "Create staff"}</button>
-            {editingId && <button type="button" className="secondary" onClick={closeForm}>Cancel</button>}
+          </select></FormField>
+          <FormField label="Email" required><input required type="email" value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })} /></FormField>
+          <FormField label="Phone (optional)"><input value={form.phone}
+            onChange={(e) => setForm({ ...form, phone: e.target.value })} /></FormField>
+          <FormField label="Status"><select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+            <option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option>
+          </select></FormField>
+          <div className="staff-form-actions">
+            <button type="submit" disabled={saving}>{saving ? "Saving..." : editingId ? "Save changes" : "Add staff"}</button>
+            <button type="button" className="secondary" onClick={closeForm} disabled={saving}>Cancel</button>
           </div>
         </form>
       </ActionModal>
@@ -174,24 +289,71 @@ export default function StaffPage() {
         mapRow={mapImportedStaff}
         createRow={(payload) => api("/api/staff", "POST", payload)}
       />
-      <TableWrap>
-      <table>
-        <thead><tr><th>Employee ID</th><th>Name</th><th>Designation</th><th>Category</th><th>Department</th><th>Email</th><th>Status</th><th>Actions</th></tr></thead>
-        <tbody>
-          {visibleRows.map((staff) => <tr key={staff.id}>
-            <td>{staff.employeeId}</td><td>{staff.fullName}</td><td>{staff.designation}</td>
-            <td>{staff.staffCategory || "Unclassified"}</td>
-            <td>{departmentLabel(staff)}</td><td>{staff.email}</td><td><StatusBadge value={staff.status} /></td>
-            <td><Link className="teacher-list-action" to={`/staff/${staff.id}`}>View Profile</Link>{" "}
-              <button type="button" className="secondary" onClick={() => edit(staff)}>Edit</button>{" "}
-              <button type="button" onClick={() => toggleStatus(staff)}>
-                {staff.status === "ACTIVE" ? "Deactivate" : "Activate"}
-              </button></td>
-          </tr>)}
-          {!visibleRows.length && <tr><td colSpan="8" className="muted">No staff match the current filters.</td></tr>}
-        </tbody>
-      </table>
-      </TableWrap>
+      <section className="card staff-table-section" aria-labelledby="staff-list-heading">
+        <div className="staff-table-heading">
+          <div>
+            <h2 id="staff-list-heading">Staff list</h2>
+            <p>{visibleRows.length} {visibleRows.length === 1 ? "staff member" : "staff members"} shown</p>
+          </div>
+        </div>
+        {loading ? (
+          <LoadingState>Loading staff records...</LoadingState>
+        ) : error && !rows.length ? null : rows.length === 0 ? (
+          <EmptyState title="No staff yet" message="Add a staff member or import a CSV file to get started."
+            action={<button type="button" onClick={openCreate}>Add Staff</button>} />
+        ) : visibleRows.length === 0 ? (
+          <EmptyState title="No staff match these filters" message="Try changing your search or filters." />
+        ) : (
+          <TableWrap label="Staff list">
+            <table className="staff-table">
+              <thead>
+                <tr>
+                  <th scope="col">Employee ID</th><th scope="col">Name</th>
+                  <th scope="col">Designation</th><th scope="col">Category</th>
+                  <th scope="col">Department</th><th scope="col">Email</th>
+                  <th scope="col">Status</th><th scope="col"><span className="staff-sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleRows.map((staff) => {
+                  const category = staff.staffCategory === "TEACHING" ? "TEACHING"
+                    : staff.staffCategory === "NON_TEACHING" ? "NON_TEACHING" : "UNCLASSIFIED";
+                  const categoryLabel = category === "NON_TEACHING" ? "Non-Teaching"
+                    : category === "UNCLASSIFIED" ? "Unclassified" : "Teaching";
+                  return (
+                    <tr key={staff.id}>
+                      <td><span className="staff-employee-id">{staff.employeeId || "—"}</span></td>
+                      <td><span className="staff-name">{staff.fullName || "—"}</span></td>
+                      <td>{staff.designation || "Not Assigned"}</td>
+                      <td><span className={`staff-category-badge ${category.toLowerCase().replace("_", "-")}`}>{categoryLabel}</span></td>
+                      <td>{departmentLabel(staff)}</td>
+                      <td>{staff.email
+                        ? <a className="staff-email-link" href={`mailto:${staff.email}`}>{staff.email}</a>
+                        : "—"}</td>
+                      <td><StatusBadge value={staff.status} /></td>
+                      <td>
+                        <div className="staff-row-actions">
+                          <Link className="staff-profile-action" to={`/staff/${staff.id}`}>View Profile</Link>
+                          <button type="button" className="secondary" onClick={() => edit(staff)}>Edit</button>
+                          <details className="staff-more-actions">
+                            <summary aria-label={`More actions for ${staff.fullName}`}>More</summary>
+                            <div>
+                              <button type="button" disabled={changingStatusId === staff.id}
+                                onClick={() => toggleStatus(staff)}>
+                                {staff.status === "ACTIVE" ? "Deactivate" : "Activate"}
+                              </button>
+                            </div>
+                          </details>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </TableWrap>
+        )}
+      </section>
     </div>
   );
 }

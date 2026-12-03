@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { api } from "../api/client.js";
 import PageHeader from "../components/PageHeader.jsx";
+import FormField from "../components/FormField.jsx";
+import { LoadingState } from "../components/StateMessage.jsx";
 
 export default function StudentProfilePage() {
   const { id } = useParams();
@@ -78,7 +80,7 @@ export default function StudentProfilePage() {
     load();
   }
 
-  if (!student) return <p>Loading...</p>;
+  if (!student) return <LoadingState>Loading student profile...</LoadingState>;
 
   return (
     <div>
@@ -97,36 +99,36 @@ export default function StudentProfilePage() {
       {activeTab === "overview" && <>
       <div className="card form-card">
         <h3>Student record</h3>
-        <input value={student.admissionNumber} onChange={(e) => setStudent({ ...student, admissionNumber: e.target.value })} />
-        <input value={student.firstName} onChange={(e) => setStudent({ ...student, firstName: e.target.value })} />
-        <input value={student.lastName} onChange={(e) => setStudent({ ...student, lastName: e.target.value })} />
-        <input type="date" value={student.dateOfBirth || ""} onChange={(e) => setStudent({ ...student, dateOfBirth: e.target.value })} />
-        <select value={student.gender || ""} onChange={(e) => setStudent({ ...student, gender: e.target.value })}>
-          <option value="">Gender</option><option>MALE</option><option>FEMALE</option><option>OTHER</option>
-        </select>
-        <input type="email" placeholder="Email" value={student.email || ""} onChange={(e) => setStudent({ ...student, email: e.target.value })} />
-        <input value={student.phone || ""} onChange={(e) => setStudent({ ...student, phone: e.target.value })} />
-        <select value={student.status} onChange={(e) => setStudent({ ...student, status: e.target.value })}>
-          <option>ACTIVE</option><option>INACTIVE</option>
-        </select>
+        <FormField label="Admission number"><input value={student.admissionNumber} onChange={(e) => setStudent({ ...student, admissionNumber: e.target.value })} /></FormField>
+        <FormField label="First name"><input value={student.firstName} onChange={(e) => setStudent({ ...student, firstName: e.target.value })} /></FormField>
+        <FormField label="Last name"><input value={student.lastName} onChange={(e) => setStudent({ ...student, lastName: e.target.value })} /></FormField>
+        <FormField label="Date of birth"><input type="date" value={student.dateOfBirth || ""} onChange={(e) => setStudent({ ...student, dateOfBirth: e.target.value })} /></FormField>
+        <FormField label="Gender"><select value={student.gender || ""} onChange={(e) => setStudent({ ...student, gender: e.target.value })}>
+          <option value="">Select gender</option><option value="MALE">Male</option><option value="FEMALE">Female</option><option value="OTHER">Other</option>
+        </select></FormField>
+        <FormField label="Email"><input type="email" value={student.email || ""} onChange={(e) => setStudent({ ...student, email: e.target.value })} /></FormField>
+        <FormField label="Phone"><input value={student.phone || ""} onChange={(e) => setStudent({ ...student, phone: e.target.value })} /></FormField>
+        <FormField label="Status"><select value={student.status} onChange={(e) => setStudent({ ...student, status: e.target.value })}>
+          <option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option>
+        </select></FormField>
         <button onClick={save}>Save profile</button>
       </div>
       <div className="card form-card">
         <h3>Enroll in section</h3>
-        <select value={enroll.academicYearId} onChange={(e) => setEnroll({ ...enroll, academicYearId: e.target.value })}>
+        <FormField label="Academic year"><select value={enroll.academicYearId} onChange={(e) => setEnroll({ ...enroll, academicYearId: e.target.value })}>
           <option value="">Year</option>
           {years.map((y) => <option key={y.id} value={y.id}>{y.name}</option>)}
-        </select>
-        <select value={enroll.classId} onChange={(e) => setEnroll({ ...enroll, classId: e.target.value, sectionId: "" })}>
+        </select></FormField>
+        <FormField label="Class"><select value={enroll.classId} onChange={(e) => setEnroll({ ...enroll, classId: e.target.value, sectionId: "" })}>
           <option value="">Class</option>
           {classes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
-        <select value={enroll.sectionId} onChange={(e) => setEnroll({ ...enroll, sectionId: e.target.value })}>
+        </select></FormField>
+        <FormField label="Section"><select value={enroll.sectionId} onChange={(e) => setEnroll({ ...enroll, sectionId: e.target.value })}>
           <option value="">Section</option>
           {sections.filter((s) => !enroll.classId || String(s.classId) === String(enroll.classId))
             .filter((s) => !enroll.academicYearId || String(s.academicYearId) === String(enroll.academicYearId))
             .map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
+        </select></FormField>
         <button onClick={doEnroll}>Enroll</button>
       </div>
       <div className="card">
@@ -158,8 +160,8 @@ export default function StudentProfilePage() {
       </div>
       <div className="card form-card">
         <h3>Document metadata</h3>
-        <input placeholder="Type" value={doc.documentType} onChange={(e) => setDoc({ ...doc, documentType: e.target.value })} />
-        <input placeholder="File name" value={doc.fileName} onChange={(e) => setDoc({ ...doc, fileName: e.target.value })} />
+        <FormField label="Document type"><input value={doc.documentType} onChange={(e) => setDoc({ ...doc, documentType: e.target.value })} /></FormField>
+        <FormField label="File name"><input value={doc.fileName} onChange={(e) => setDoc({ ...doc, fileName: e.target.value })} /></FormField>
         <button onClick={addDoc}>Add</button>
         <ul>{docs.map((d) => <li key={d.id}>{d.documentType}: {d.fileName}</li>)}</ul>
       </div>
@@ -187,8 +189,8 @@ export default function StudentProfilePage() {
       </div>}
       {activeTab === "documents" && <div className="card form-card">
         <h3>Document metadata</h3>
-        <input placeholder="Type" value={doc.documentType} onChange={(e) => setDoc({ ...doc, documentType: e.target.value })} />
-        <input placeholder="File name" value={doc.fileName} onChange={(e) => setDoc({ ...doc, fileName: e.target.value })} />
+        <FormField label="Document type"><input value={doc.documentType} onChange={(e) => setDoc({ ...doc, documentType: e.target.value })} /></FormField>
+        <FormField label="File name"><input value={doc.fileName} onChange={(e) => setDoc({ ...doc, fileName: e.target.value })} /></FormField>
         <button onClick={addDoc}>Add</button>
         <ul>{docs.map((d) => <li key={d.id}>{d.documentType}: {d.fileName}</li>)}</ul>
       </div>}

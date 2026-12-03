@@ -3,6 +3,7 @@ import { api } from "../api/client.js";
 import ActionModal from "../components/ActionModal.jsx";
 import PageHeader from "../components/PageHeader.jsx";
 import StatusBadge from "../components/StatusBadge.jsx";
+import FormField from "../components/FormField.jsx";
 import {
   MODULE_DEFINITIONS,
   getPermissionLabel,
@@ -242,7 +243,7 @@ export default function RolesPage() {
           <h3 style={{ margin: "0 0 10px", fontSize: "15px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
             Select Role
           </h3>
-          <input placeholder="Search roles" value={roleSearch} onChange={(e) => setRoleSearch(e.target.value)} />
+          <FormField label="Search roles"><input value={roleSearch} onChange={(e) => setRoleSearch(e.target.value)} /></FormField>
           <ul className="role-list">
             {roles.filter((r) => `${r.name} ${r.description || ""}`.toLowerCase().includes(roleSearch.toLowerCase())).map((r) => {
               const isSelected = selected?.id === r.id;
@@ -271,9 +272,9 @@ export default function RolesPage() {
           </ul>
           <ActionModal open={showRoleForm} title={editingRoleId ? "Edit role" : "Create role"} onClose={cancelRoleEdit}>
             <form className="card form-card" onSubmit={saveRole}>
-              <input required placeholder="Role name" value={roleForm.name} onChange={(e) => setRoleForm({ ...roleForm, name: e.target.value })} />
-              <input placeholder="Description" value={roleForm.description} onChange={(e) => setRoleForm({ ...roleForm, description: e.target.value })} />
-              <select value={roleForm.sensitivity} onChange={(e) => setRoleForm({ ...roleForm, sensitivity: e.target.value })}><option>NORMAL</option><option>FINANCIAL</option><option>HR_RESTRICTED</option></select>
+              <FormField label="Role name" required><input required value={roleForm.name} onChange={(e) => setRoleForm({ ...roleForm, name: e.target.value })} /></FormField>
+              <FormField label="Description"><input value={roleForm.description} onChange={(e) => setRoleForm({ ...roleForm, description: e.target.value })} /></FormField>
+              <FormField label="Sensitivity"><select value={roleForm.sensitivity} onChange={(e) => setRoleForm({ ...roleForm, sensitivity: e.target.value })}><option>NORMAL</option><option>FINANCIAL</option><option>HR_RESTRICTED</option></select></FormField>
               <button>{editingRoleId ? "Save role" : "Create role"}</button>
               <button type="button" className="secondary" onClick={cancelRoleEdit}>Cancel</button>
             </form>
@@ -312,6 +313,7 @@ export default function RolesPage() {
               <div style={{ display: "flex", alignItems: "center", gap: "8px", flex: 1, minWidth: "220px" }}>
                 <input
                   type="text"
+                  aria-label="Search permissions"
                   placeholder="Search permissions (e.g. View Students, Add Fees, Reports)..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}

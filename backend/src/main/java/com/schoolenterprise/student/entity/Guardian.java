@@ -12,6 +12,8 @@ public class Guardian {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    @Column(name = "user_id")
+    private Long userId;
     @Column(name = "full_name")
     private String fullName;
     @Column(name = "relation_type")

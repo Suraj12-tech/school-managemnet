@@ -35,6 +35,17 @@ import com.schoolenterprise.academics.repository.SubjectRepository;
 import com.schoolenterprise.academics.repository.TimetableEntryRepository;
 import com.schoolenterprise.assessment.entity.Assessment;
 import com.schoolenterprise.assessment.repository.AssessmentRepository;
+import com.schoolenterprise.attendance.entity.AttendanceRecord;
+import com.schoolenterprise.attendance.repository.AttendanceRecordRepository;
+import com.schoolenterprise.finance.entity.*;
+import com.schoolenterprise.finance.repository.*;
+import com.schoolenterprise.parent.entity.*;
+import com.schoolenterprise.parent.repository.*;
+import com.schoolenterprise.school.entity.CalendarEvent;
+import com.schoolenterprise.school.repository.CalendarEventRepository;
+import com.schoolenterprise.student.entity.StudentDocument;
+import com.schoolenterprise.student.entity.StudentGuardianId;
+import com.schoolenterprise.student.repository.StudentDocumentRepository;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -84,6 +95,22 @@ public class DataSeeder implements CommandLineRunner {
     private final SubjectRepository subjectRepository;
     private final AssessmentRepository assessmentRepository;
     private final TimetableEntryRepository timetableEntryRepository;
+    private final AttendanceRecordRepository attendanceRecordRepository;
+    private final StudentDocumentRepository studentDocumentRepository;
+    private final CalendarEventRepository calendarEventRepository;
+    private final FeeHeadRepository feeHeadRepository;
+    private final FeeStructureRepository feeStructureRepository;
+    private final FeeStructureItemRepository feeStructureItemRepository;
+    private final InvoiceRepository invoiceRepository;
+    private final InvoiceItemRepository invoiceItemRepository;
+    private final StudentFeeAccountRepository studentFeeAccountRepository;
+    private final PaymentRepository paymentRepository;
+    private final ReceiptRepository receiptRepository;
+    private final ConcessionRepository concessionRepository;
+    private final LeaveRequestRepository leaveRequestRepository;
+    private final PtmSlotBookingRepository ptmSlotBookingRepository;
+    private final GatePassRequestRepository gatePassRequestRepository;
+    private final SchoolAnnouncementRepository schoolAnnouncementRepository;
     private final PasswordEncoder passwordEncoder;
 
     @Override
@@ -98,6 +125,7 @@ public class DataSeeder implements CommandLineRunner {
         grant(classTeacher, List.of("students", "classes", "subjects", "dashboard"), List.of("view", "edit"));
         Role subjectTeacher = seedRole("SUBJECT_TEACHER", "Assigned subjects only", "NORMAL", false);
         grant(subjectTeacher, List.of("students", "subjects", "classes", "dashboard"), List.of("view"));
+        Role parentRole = seedRole("PARENT", "Parent and guardian portal access", "NORMAL", false);
 
         School school = seedSchool();
         AcademicYear academicYear = seedYear(school);
@@ -109,6 +137,7 @@ public class DataSeeder implements CommandLineRunner {
                 .ifPresent(teacher -> ensureDemoTeacherWorkflow(teacher, school, academicYear));
         seedDemoPromotionData(school, academicYear);
         seedTeacherPortalMockData(school, academicYear, classTeacher, subjectTeacher);
+        seedParentPortalMockData(school, academicYear, parentRole);
 
         if (userRepository.findByUsername("admin").isEmpty()) {
             AppUser admin = new AppUser();
@@ -983,5 +1012,465 @@ public class DataSeeder implements CommandLineRunner {
             t.setStatus("ACTIVE");
             timetableEntryRepository.save(t);
         }
+    }
+
+    private void seedParentPortalMockData(School school, AcademicYear year, Role parentRole) {
+        // 1. Primary Demo Multi-Child Parent (linked to Akhankhya Patel S1 in Grade 10-A & Suraj Sharma TEST006 in Class 6-A)
+        seedDemoUser("parent", "parent@school.local", "Mrs. Meera Patel", "Parent@123", parentRole, null, null);
+        AppUser parentUser = userRepository.findByUsername("parent").orElse(null);
+
+        Student s1 = studentRepository.findByAdmissionNumber("S1").orElse(null);
+        Student test006 = studentRepository.findByAdmissionNumber("TEST006").orElse(null);
+
+        if (parentUser != null) {
+            Guardian meera = guardianRepository.findAllByUserId(parentUser.getId()).stream().findFirst().orElseGet(() ->
+                    guardianRepository.findByEmailIgnoreCase("parent@school.local").orElseGet(() -> {
+                        Guardian g = new Guardian();
+                        g.setUserId(parentUser.getId());
+                        g.setFullName("Mrs. Meera Patel");
+                        g.setRelationType("MOTHER");
+                        g.setPhone("9876543210");
+                        g.setEmail("parent@school.local");
+                        g.setAddress("42 Green Park Avenue, Sector 7");
+                        g.setOccupation("Architect");
+                        g.setEmergencyContact(true);
+                        g.setStatus("ACTIVE");
+                        return guardianRepository.save(g);
+                    })
+            );
+            if (meera.getUserId() == null) {
+                meera.setUserId(parentUser.getId());
+                meera = guardianRepository.save(meera);
+            }
+            if (s1 != null) {
+                ensureGuardianLink(s1.getId(), meera.getId(), "MOTHER", true, true);
+            }
+            if (test006 != null) {
+                ensureGuardianLink(test006.getId(), meera.getId(), "MOTHER", true, true);
+            }
+
+            // Second isolated parent account for S2 (Anannya Das)
+            seedDemoUser("guardian.s2", "guardian.s2@school.edu", "Mr. Rajesh Das", "Parent@123", parentRole, null, null);
+            AppUser secondParent = userRepository.findByUsername("guardian.s2").orElse(null);
+            Student s2 = studentRepository.findByAdmissionNumber("S2").orElse(null);
+            if (secondParent != null && s2 != null) {
+                Guardian das = guardianRepository.findAllByUserId(secondParent.getId()).stream().findFirst().orElseGet(() -> {
+                    Guardian g = new Guardian();
+                    g.setUserId(secondParent.getId());
+                    g.setFullName("Mr. Rajesh Das");
+                    g.setRelationType("FATHER");
+                    g.setPhone("9876500999");
+                    g.setEmail("guardian.s2@school.edu");
+                    g.setAddress("18 Lakeview Enclave");
+                    g.setOccupation("Civil Engineer");
+                    g.setEmergencyContact(true);
+                    g.setStatus("ACTIVE");
+                    return guardianRepository.save(g);
+                });
+                ensureGuardianLink(s2.getId(), das.getId(), "FATHER", true, true);
+            }
+
+            // 2. Enrich weekly timetable for Grade 10-A and Class 6-A across all weekdays
+            seedParentTimetableSlots(school, year, s1, test006);
+
+            // 3. Seed published assessments for Class 6-A and extra Grade 10-A subjects
+            seedParentAssessments(school, year, s1, test006);
+
+            // 4. Seed realistic Attendance Records for current month
+            seedParentAttendance(s1, test006);
+
+            // 5. Seed Fee Heads, Structures, Invoices, Receipts & Concessions
+            seedParentFees(school, year, s1, test006);
+
+            // 6. Seed Calendar Events, Announcements, Student Documents, Leave, PTM, GatePass
+            seedParentEngagementRecords(school, year, meera, s1, test006);
+        }
+
+        log.info("Ensured Parent Portal multi-child demo data (login: parent / Parent@123).");
+    }
+
+    private void ensureGuardianLink(Long studentId, Long guardianId, String relationType, boolean primary, boolean emergency) {
+        if (!studentGuardianRepository.existsByStudentIdAndGuardianId(studentId, guardianId)) {
+            StudentGuardian link = new StudentGuardian();
+            link.setStudentId(studentId);
+            link.setGuardianId(guardianId);
+            link.setRelationshipType(relationType);
+            link.setPrimaryGuardian(primary);
+            link.setEmergencyContact(emergency);
+            studentGuardianRepository.save(link);
+        }
+    }
+
+    private void seedParentTimetableSlots(School school, AcademicYear year, Student s1, Student test006) {
+        Map<String, Subject> subj = new java.util.HashMap<>();
+        subjectRepository.findBySchoolId(school.getId()).forEach(s -> subj.put(s.getName(), s));
+        Staff amit = staffRepository.findByEmployeeId("EMP-T001").orElse(null);
+        Staff rohan = staffRepository.findByEmployeeId("EMP-T004").orElse(amit);
+        Staff priya = staffRepository.findByEmployeeId("EMP-T005").orElse(amit);
+        Staff sneha = staffRepository.findByEmployeeId("EMP-T002").orElse(amit);
+        Staff neha = staffRepository.findByEmployeeId("EMP-T003").orElse(amit);
+        Staff class6Teacher = staffRepository.findAll().stream()
+                .filter(st -> "TEACHING".equalsIgnoreCase(st.getStaffCategory()))
+                .findFirst().orElse(amit);
+
+        if (s1 != null && s1.getCurrentSectionId() != null && amit != null) {
+            Section sec10A = sectionRepository.findById(s1.getCurrentSectionId()).orElse(null);
+            if (sec10A != null) {
+                String[] days = {"MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"};
+                for (String d : days) {
+                    if (subj.containsKey("Mathematics")) {
+                        ensureTimetable(school.getId(), sec10A.getClassId(), sec10A.getId(), year.getId(),
+                                d, 1, "Period 1", "09:00", "09:45", subj.get("Mathematics").getId(), amit.getId(), "Room 101");
+                    }
+                    if (subj.containsKey("Economics") && rohan != null) {
+                        ensureTimetable(school.getId(), sec10A.getClassId(), sec10A.getId(), year.getId(),
+                                d, 2, "Period 2", "09:50", "10:35", subj.get("Economics").getId(), rohan.getId(), "Room 101");
+                    }
+                    if (subj.containsKey("English Lit") && sneha != null) {
+                        ensureTimetable(school.getId(), sec10A.getClassId(), sec10A.getId(), year.getId(),
+                                d, 3, "Period 3", "10:50", "11:35", subj.get("English Lit").getId(), sneha.getId(), "Room 102");
+                    }
+                    if (subj.containsKey("Computer Science") && priya != null) {
+                        ensureTimetable(school.getId(), sec10A.getClassId(), sec10A.getId(), year.getId(),
+                                d, 4, "Period 4", "11:40", "12:25", subj.get("Computer Science").getId(), priya.getId(), "CS Lab");
+                    }
+                    if (subj.containsKey("Chemistry") && neha != null && !"SATURDAY".equals(d)) {
+                        ensureTimetable(school.getId(), sec10A.getClassId(), sec10A.getId(), year.getId(),
+                                d, 5, "Period 5", "01:15", "02:00", subj.get("Chemistry").getId(), neha.getId(), "Chem Lab");
+                    }
+                }
+            }
+        }
+
+        if (test006 != null && test006.getCurrentSectionId() != null && class6Teacher != null) {
+            Section sec6A = sectionRepository.findById(test006.getCurrentSectionId()).orElse(null);
+            if (sec6A != null) {
+                String[] days = {"MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"};
+                for (String d : days) {
+                    if (subj.containsKey("General")) {
+                        ensureTimetable(school.getId(), sec6A.getClassId(), sec6A.getId(), year.getId(),
+                                d, 1, "Period 1", "08:30", "09:15", subj.get("General").getId(), class6Teacher.getId(), "Room 204");
+                    }
+                    if (subj.containsKey("Mathematics") && amit != null) {
+                        ensureTimetable(school.getId(), sec6A.getClassId(), sec6A.getId(), year.getId(),
+                                d, 2, "Period 2", "09:20", "10:05", subj.get("Mathematics").getId(), amit.getId(), "Room 204");
+                    }
+                    if (subj.containsKey("English Lit") && sneha != null) {
+                        ensureTimetable(school.getId(), sec6A.getClassId(), sec6A.getId(), year.getId(),
+                                d, 3, "Period 3", "10:20", "11:05", subj.get("English Lit").getId(), sneha.getId(), "Room 204");
+                    }
+                }
+            }
+        }
+    }
+
+    private void seedParentAssessments(School school, AcademicYear year, Student s1, Student test006) {
+        Map<String, Subject> subj = new java.util.HashMap<>();
+        subjectRepository.findBySchoolId(school.getId()).forEach(s -> subj.put(s.getName(), s));
+
+        if (s1 != null && s1.getCurrentSectionId() != null) {
+            Section sec10A = sectionRepository.findById(s1.getCurrentSectionId()).orElse(null);
+            if (sec10A != null) {
+                if (subj.containsKey("Economics")) {
+                    ensureAssessment("Term 1 Economics Evaluation", sec10A.getClassId(), sec10A.getId(),
+                            subj.get("Economics").getId(), year.getId(), LocalDate.now().minusDays(12),
+                            new BigDecimal("50"), "PUBLISHED");
+                }
+                if (subj.containsKey("Computer Science")) {
+                    ensureAssessment("Python Practical Lab 1", sec10A.getClassId(), sec10A.getId(),
+                            subj.get("Computer Science").getId(), year.getId(), LocalDate.now().minusDays(5),
+                            new BigDecimal("50"), "PUBLISHED");
+                }
+            }
+        }
+
+        if (test006 != null && test006.getCurrentSectionId() != null) {
+            Section sec6A = sectionRepository.findById(test006.getCurrentSectionId()).orElse(null);
+            if (sec6A != null) {
+                if (subj.containsKey("Mathematics")) {
+                    ensureAssessment("Fractions & Decimals Quiz", sec6A.getClassId(), sec6A.getId(),
+                            subj.get("Mathematics").getId(), year.getId(), LocalDate.now().minusDays(8),
+                            new BigDecimal("50"), "PUBLISHED");
+                }
+                if (subj.containsKey("English Lit")) {
+                    ensureAssessment("Mid-Term English Comprehension", sec6A.getClassId(), sec6A.getId(),
+                            subj.get("English Lit").getId(), year.getId(), LocalDate.now().minusDays(2),
+                            new BigDecimal("100"), "PUBLISHED");
+                }
+            }
+        }
+    }
+
+    private void seedParentAttendance(Student s1, Student test006) {
+        Staff marker = staffRepository.findByEmployeeId("EMP-T001")
+                .orElseGet(() -> staffRepository.findAll().stream().findFirst().orElse(null));
+        if (marker == null) return;
+
+        seedStudentRecentAttendance(s1, marker.getId(), false);
+        seedStudentRecentAttendance(test006, marker.getId(), true);
+    }
+
+    private void seedStudentRecentAttendance(Student student, Long staffId, boolean markAbsentToday) {
+        if (student == null || student.getCurrentSectionId() == null) return;
+        Section sec = sectionRepository.findById(student.getCurrentSectionId()).orElse(null);
+        if (sec == null) return;
+        if (!attendanceRecordRepository.findByStudentIdOrderByAttendanceDateDesc(student.getId()).isEmpty()) return;
+
+        LocalDate cursor = LocalDate.now();
+        int seededDays = 0;
+        int offset = 0;
+        while (seededDays < 12 && offset < 25) {
+            LocalDate d = cursor.minusDays(offset++);
+            if (d.getDayOfWeek().getValue() == 7) continue; // skip Sunday
+            String status = "PRESENT";
+            if (seededDays == 0 && markAbsentToday) {
+                status = "ABSENT";
+            } else if (seededDays == 3) {
+                status = "LATE";
+            } else if (seededDays == 7) {
+                status = "ABSENT";
+            }
+            AttendanceRecord rec = new AttendanceRecord();
+            rec.setStudentId(student.getId());
+            rec.setSectionId(sec.getId());
+            rec.setAcademicYearId(sec.getAcademicYearId());
+            rec.setAttendanceDate(d);
+            rec.setStatus(status);
+            rec.setMarkedByStaffId(staffId);
+            attendanceRecordRepository.save(rec);
+            seededDays++;
+        }
+    }
+
+    private void seedParentFees(School school, AcademicYear year, Student s1, Student test006) {
+        FeeHead tuition = getOrCreateFeeHead(school.getId(), "Tuition Fee", "TUIT", "Term academic tuition");
+        FeeHead lab = getOrCreateFeeHead(school.getId(), "Lab & Library Fee", "LAB", "Science, computer lab & library access");
+        FeeHead transport = getOrCreateFeeHead(school.getId(), "Transport & Activity Fee", "TRANS", "Bus shuttle & co-curriculars");
+
+        if (s1 != null && invoiceRepository.findByStudentId(s1.getId()).isEmpty()) {
+            Section sec10A = s1.getCurrentSectionId() == null ? null : sectionRepository.findById(s1.getCurrentSectionId()).orElse(null);
+            Long classId = sec10A != null ? sec10A.getClassId() : null;
+            FeeStructure fs10 = classId == null ? null : getOrCreateFeeStructure(year.getId(), classId, "GENERAL", "Grade 10 Annual Fee Plan",
+                    Map.of(tuition, new BigDecimal("18000.00"), lab, new BigDecimal("3500.00"), transport, new BigDecimal("4500.00")));
+
+            Invoice inv1 = createSeedInvoice(s1.getId(), year.getId(), fs10 != null ? fs10.getId() : null,
+                    "INV-" + year.getName().substring(0, 4) + "-S101", LocalDate.now().minusDays(45), LocalDate.now().minusDays(15),
+                    List.of(Map.entry(tuition.getId(), new BigDecimal("18000.00")), Map.entry(lab.getId(), new BigDecimal("3500.00"))));
+
+            Payment p1 = new Payment();
+            p1.setInvoiceId(inv1.getId());
+            p1.setAmount(new BigDecimal("21500.00"));
+            p1.setMethod("UPI");
+            p1.setPaidOn(LocalDate.now().minusDays(20));
+            p1.setReferenceNo("UPI98421104");
+            p1 = paymentRepository.save(p1);
+
+            Receipt r1 = new Receipt();
+            r1.setPaymentId(p1.getId());
+            r1.setReceiptNumber("RCP-" + year.getName().substring(0, 4) + "-1001");
+            r1.setIssuedOn(p1.getPaidOn());
+            receiptRepository.save(r1);
+            inv1.setStatus("PAID");
+            invoiceRepository.save(inv1);
+
+            createSeedInvoice(s1.getId(), year.getId(), fs10 != null ? fs10.getId() : null,
+                    "INV-" + year.getName().substring(0, 4) + "-S102", LocalDate.now().minusDays(5), LocalDate.now().plusDays(15),
+                    List.of(Map.entry(transport.getId(), new BigDecimal("4500.00"))));
+
+            StudentFeeAccount acc = studentFeeAccountRepository.findByStudentIdAndAcademicYearId(s1.getId(), year.getId())
+                    .orElseGet(StudentFeeAccount::new);
+            acc.setStudentId(s1.getId());
+            acc.setAcademicYearId(year.getId());
+            acc.setTotalDue(new BigDecimal("26000.00"));
+            acc.setTotalPaid(new BigDecimal("21500.00"));
+            acc.setConcessionAmount(new BigDecimal("1000.00"));
+            acc.setOutstanding(new BigDecimal("3500.00"));
+            studentFeeAccountRepository.save(acc);
+
+            if (concessionRepository.findByStudentIdAndAcademicYearId(s1.getId(), year.getId()).isEmpty()) {
+                Concession c = new Concession();
+                c.setStudentId(s1.getId());
+                c.setAcademicYearId(year.getId());
+                c.setAmount(new BigDecimal("1000.00"));
+                c.setReason("Sibling & Merit Fee Concession");
+                concessionRepository.save(c);
+            }
+        }
+
+        if (test006 != null && invoiceRepository.findByStudentId(test006.getId()).isEmpty()) {
+            Section sec6A = test006.getCurrentSectionId() == null ? null : sectionRepository.findById(test006.getCurrentSectionId()).orElse(null);
+            Long classId = sec6A != null ? sec6A.getClassId() : null;
+            FeeStructure fs6 = classId == null ? null : getOrCreateFeeStructure(year.getId(), classId, "GENERAL", "Class 6 Term Fee Plan",
+                    Map.of(tuition, new BigDecimal("12000.00"), lab, new BigDecimal("2000.00")));
+
+            createSeedInvoice(test006.getId(), year.getId(), fs6 != null ? fs6.getId() : null,
+                    "INV-" + year.getName().substring(0, 4) + "-T601", LocalDate.now().minusDays(10), LocalDate.now().plusDays(20),
+                    List.of(Map.entry(tuition.getId(), new BigDecimal("12000.00")), Map.entry(lab.getId(), new BigDecimal("2000.00"))));
+
+            StudentFeeAccount acc = studentFeeAccountRepository.findByStudentIdAndAcademicYearId(test006.getId(), year.getId())
+                    .orElseGet(StudentFeeAccount::new);
+            acc.setStudentId(test006.getId());
+            acc.setAcademicYearId(year.getId());
+            acc.setTotalDue(new BigDecimal("14000.00"));
+            acc.setTotalPaid(BigDecimal.ZERO);
+            acc.setConcessionAmount(BigDecimal.ZERO);
+            acc.setOutstanding(new BigDecimal("14000.00"));
+            studentFeeAccountRepository.save(acc);
+        }
+    }
+
+    private FeeHead getOrCreateFeeHead(Long schoolId, String name, String code, String desc) {
+        return feeHeadRepository.findBySchoolId(schoolId).stream()
+                .filter(h -> h.getCode().equalsIgnoreCase(code) || h.getName().equalsIgnoreCase(name))
+                .findFirst()
+                .orElseGet(() -> {
+                    FeeHead h = new FeeHead();
+                    h.setSchoolId(schoolId);
+                    h.setName(name);
+                    h.setCode(code);
+                    h.setDescription(desc);
+                    h.setStatus("ACTIVE");
+                    return feeHeadRepository.save(h);
+                });
+    }
+
+    private FeeStructure getOrCreateFeeStructure(Long yearId, Long classId, String category, String name, Map<FeeHead, BigDecimal> items) {
+        return feeStructureRepository.findByAcademicYearIdAndClassIdAndCategory(yearId, classId, category).stream()
+                .findFirst()
+                .orElseGet(() -> {
+                    FeeStructure fs = new FeeStructure();
+                    fs.setAcademicYearId(yearId);
+                    fs.setClassId(classId);
+                    fs.setCategory(category);
+                    fs.setName(name);
+                    fs.setStatus("ACTIVE");
+                    fs = feeStructureRepository.save(fs);
+                    for (Map.Entry<FeeHead, BigDecimal> entry : items.entrySet()) {
+                        FeeStructureItem it = new FeeStructureItem();
+                        it.setFeeStructureId(fs.getId());
+                        it.setFeeHeadId(entry.getKey().getId());
+                        it.setAmount(entry.getValue());
+                        feeStructureItemRepository.save(it);
+                    }
+                    return fs;
+                });
+    }
+
+    private Invoice createSeedInvoice(Long studentId, Long yearId, Long fsId, String invNo,
+                                    LocalDate issueDate, LocalDate dueDate, List<Map.Entry<Long, BigDecimal>> items) {
+        BigDecimal total = items.stream().map(Map.Entry::getValue).reduce(BigDecimal.ZERO, BigDecimal::add);
+        Invoice inv = new Invoice();
+        inv.setStudentId(studentId);
+        inv.setAcademicYearId(yearId);
+        inv.setFeeStructureId(fsId);
+        inv.setInvoiceNumber(invNo);
+        inv.setIssueDate(issueDate);
+        inv.setDueDate(dueDate);
+        inv.setTotalAmount(total);
+        inv.setStatus("UNPAID");
+        inv = invoiceRepository.save(inv);
+        for (Map.Entry<Long, BigDecimal> entry : items) {
+            InvoiceItem item = new InvoiceItem();
+            item.setInvoiceId(inv.getId());
+            item.setFeeHeadId(entry.getKey());
+            item.setAmount(entry.getValue());
+            invoiceItemRepository.save(item);
+        }
+        return inv;
+    }
+
+    private void seedParentEngagementRecords(School school, AcademicYear year, Guardian guardian, Student s1, Student test006) {
+        if (calendarEventRepository.findByAcademicYearId(year.getId()).isEmpty()) {
+            createCalendarEvent(year.getId(), "Winter Break Holiday", "HOLIDAY", LocalDate.now().plusDays(9), LocalDate.now().plusDays(14), "School closed for winter vacation.");
+            createCalendarEvent(year.getId(), "Annual Science & Math Exhibition", "EVENT", LocalDate.now().plusDays(18), LocalDate.now().plusDays(18), "Parents are invited between 10:00 AM and 2:00 PM.");
+            createCalendarEvent(year.getId(), "Parent-Teacher Conference (Term 1)", "MEETING", LocalDate.now().plusDays(5), LocalDate.now().plusDays(5), "Book your 15-minute slot via the Parent Portal.");
+        }
+
+        if (schoolAnnouncementRepository.findBySchoolIdOrderByPublishedAtDesc(school.getId()).isEmpty()) {
+            createAnnouncement(school.getId(), null, "Parent-Teacher Meeting Slot Booking Open",
+                    "PTM slots for Term 1 review are now open. Please reserve your preferred time slot with class & subject teachers.",
+                    "EVENT", "Principal Office");
+            createAnnouncement(school.getId(), null, "Winter Uniform Transition Notice",
+                    "All students are requested to wear full winter school uniform starting Monday.",
+                    "GENERAL", "School Administration");
+            if (s1 != null && s1.getCurrentSectionId() != null) {
+                sectionRepository.findById(s1.getCurrentSectionId()).ifPresent(sec ->
+                        createAnnouncement(school.getId(), sec.getClassId(), "Grade 10 Mathematics Board Prep Workshop",
+                                "Extra problem-solving session scheduled this Saturday 10:00 AM - 11:30 AM in Room 101.",
+                                "ACADEMIC", "Mr. Amit Sharma"));
+            }
+        }
+
+        if (s1 != null) {
+            if (studentDocumentRepository.findByStudentId(s1.getId()).isEmpty()) {
+                StudentDocument doc = new StudentDocument();
+                doc.setStudentId(s1.getId());
+                doc.setDocumentType("REPORT_CARD");
+                doc.setFileName("Grade10_UnitTest1_ReportCard.pdf");
+                doc.setFileUrl("/documents/s1-unit-test-1.pdf");
+                studentDocumentRepository.save(doc);
+            }
+            if (leaveRequestRepository.findByStudentIdOrderByCreatedAtDesc(s1.getId()).isEmpty()) {
+                LeaveRequest lr = new LeaveRequest();
+                lr.setGuardianId(guardian.getId());
+                lr.setStudentId(s1.getId());
+                lr.setLeaveType("SICK");
+                lr.setStartDate(LocalDate.now().minusDays(7));
+                lr.setEndDate(LocalDate.now().minusDays(7));
+                lr.setReason("Seasonal cold and fever, rested at home.");
+                lr.setStatus("APPROVED");
+                lr.setTeacherRemarks("Approved by Mr. Amit Sharma");
+                leaveRequestRepository.save(lr);
+            }
+            if (gatePassRequestRepository.findByStudentIdOrderByCreatedAtDesc(s1.getId()).isEmpty()) {
+                GatePassRequest gp = new GatePassRequest();
+                gp.setGuardianId(guardian.getId());
+                gp.setStudentId(s1.getId());
+                gp.setPickupDate(LocalDate.now().plusDays(2));
+                gp.setPickupTime("01:30 PM");
+                gp.setPickupPersonName("Mrs. Meera Patel");
+                gp.setPickupPersonRelation("Mother");
+                gp.setReason("Dental appointment after lunch break.");
+                gp.setVerificationCode("482910");
+                gp.setStatus("ACTIVE");
+                gatePassRequestRepository.save(gp);
+            }
+            Staff amit = staffRepository.findByEmployeeId("EMP-T001").orElse(null);
+            if (amit != null && ptmSlotBookingRepository.findByStudentIdOrderBySlotDateAsc(s1.getId()).isEmpty()) {
+                PtmSlotBooking booking = new PtmSlotBooking();
+                booking.setGuardianId(guardian.getId());
+                booking.setStudentId(s1.getId());
+                booking.setStaffId(amit.getId());
+                booking.setSlotDate(LocalDate.now().plusDays(5));
+                booking.setTimeSlot("10:00 AM - 10:15 AM");
+                booking.setMode("IN_PERSON");
+                booking.setTopic("Mid-Term Mathematics Performance Review");
+                booking.setStatus("CONFIRMED");
+                ptmSlotBookingRepository.save(booking);
+            }
+        }
+    }
+
+    private void createCalendarEvent(Long yearId, String title, String type, LocalDate start, LocalDate end, String desc) {
+        CalendarEvent ev = new CalendarEvent();
+        ev.setAcademicYearId(yearId);
+        ev.setTitle(title);
+        ev.setEventType(type);
+        ev.setStartDate(start);
+        ev.setEndDate(end);
+        ev.setDescription(desc);
+        ev.setStatus("ACTIVE");
+        calendarEventRepository.save(ev);
+    }
+
+    private void createAnnouncement(Long schoolId, Long classId, String title, String msg, String cat, String pubBy) {
+        SchoolAnnouncement a = new SchoolAnnouncement();
+        a.setSchoolId(schoolId);
+        a.setClassId(classId);
+        a.setTitle(title);
+        a.setMessage(msg);
+        a.setCategory(cat);
+        a.setPublishedBy(pubBy);
+        schoolAnnouncementRepository.save(a);
     }
 }

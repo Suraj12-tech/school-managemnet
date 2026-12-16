@@ -12,6 +12,8 @@ import java.util.Optional;
 public interface AttendanceRecordRepository extends JpaRepository<AttendanceRecord, Long> {
     List<AttendanceRecord> findBySectionIdAndAttendanceDate(Long sectionId, LocalDate attendanceDate);
     Optional<AttendanceRecord> findByStudentIdAndAttendanceDate(Long studentId, LocalDate attendanceDate);
+    List<AttendanceRecord> findByStudentIdOrderByAttendanceDateDesc(Long studentId);
+    List<AttendanceRecord> findByStudentIdAndAcademicYearIdOrderByAttendanceDateDesc(Long studentId, Long academicYearId);
 
     @Query("""
             select record.status, count(record)
